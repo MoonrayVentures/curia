@@ -83,6 +83,68 @@ describeIf('MailboxesRepo (integration)', () => {
     expect((await repo.linksForProject(projectA))[0]?.sendMode).toBe('draft_only');
   });
 
+  it('lets a project watch the owner\'s mailbox and send from the EA mailbox', async () => {
+    const mine = await repo.create({ name: 'personal', address: 'me@example.com', ownerKind: 'principal', grantSecretKey: 'k1' });
+    const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k2', canSend: true });
+    const link = await repo.link(projectA, mine.id, { replyFromMailboxId: ea.id, sendMode: 'ask' });
+    expect(link.replyFromMailboxId).toBe(ea.id);
+    expect(link.sendMode).toBe('ask');
+    // Without the EA as sender the same mode is refused.
+    await expect(repo.link(projectB, mine.id, { sendMode: 'ask' })).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('refuses a reply-from mailbox that cannot send', async () => {
+    const mine = await repo.create({ name: 'personal', address: 'me@example.com', ownerKind: 'principal', grantSecretKey: 'k1' });
+    const other = await repo.create({ name: 'other', address: 'o@example.com', ownerKind: 'principal', grantSecretKey: 'k2' });
+    await expect(repo.link(projectA, mine.id, { replyFromMailboxId: other.id })).rejects.toMatchObject({ code: 'invalid' });
+    await expect(repo.link(projectA, mine.id, { replyFromMailboxId: '00000000-0000-0000-0000-000000000000' })).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('lowers the mode when the reply-from mailbox is removed, and when it loses the ability to send', async () => {
+    const mine = await repo.create({ name: 'personal', address: 'me@example.com', ownerKind: 'principal', grantSecretKey: 'k1' });
+    const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k2', canSend: true });
+    await repo.link(projectA, mine.id, { replyFromMailboxId: ea.id, sendMode: 'auto' });
+    await repo.link(projectB, mine.id, { replyFromMailboxId: ea.id, sendMode: 'ask' });
+
+    await repo.update(ea.id, { canSend: false });
+    expect((await repo.linksForProject(projectA))[0]?.sendMode).toBe('draft_only');
+
+    await repo.update(ea.id, { canSend: true });
+    await repo.setSendMode(projectB, mine.id, 'ask');
+    expect(await repo.delete(ea.id)).toBe(true);
+    const b = (await repo.linksForProject(projectB))[0]!; // the link on the owner's mailbox survives
+    expect(b.replyFromMailboxId).toBeNull();
+    expect(b.sendMode).toBe('draft_only');
+  });
+
+  it('lowers the mode when the link is pointed back at a mailbox that cannot send', async () => {
+    const mine = await repo.create({ name: 'personal', address: 'me@example.com', ownerKind: 'principal', grantSecretKey: 'k1' });
+    const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k2', canSend: true });
+    await repo.link(projectA, mine.id, { replyFromMailboxId: ea.id, sendMode: 'ask' });
+    const back = await repo.setReplyFrom(projectA, mine.id, null);
+    expect(back.replyFromMailboxId).toBeNull();
+    expect(back.sendMode).toBe('draft_only');
+  });
+
+  it('lets the coordinator answer only in a mailbox that can send, and keeps such mailboxes out of triage', async () => {
+    const mine = await repo.create({ name: 'personal', address: 'me@example.com', ownerKind: 'principal', grantSecretKey: 'k1' });
+    const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k2', canSend: true });
+    await repo.link(projectA, mine.id);
+    await expect(repo.setInboundHandling(projectA, mine.id, 'conversational')).rejects.toMatchObject({ code: 'invalid' });
+    await repo.link(projectA, ea.id, { inboundHandling: 'conversational' });
+    expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['personal']);
+    // Another project that wants triage on the same mailbox puts it back.
+    await repo.link(projectB, ea.id);
+    expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['ea', 'personal']);
+  });
+
+  it('returns a link to triage when its mailbox stops being able to send', async () => {
+    const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k', canSend: true });
+    await repo.link(projectA, ea.id, { inboundHandling: 'conversational' });
+    await repo.update(ea.id, { canSend: false });
+    expect((await repo.linksForProject(projectA))[0]?.inboundHandling).toBe('triage');
+  });
+
   it('keeps at most one default project per mailbox', async () => {
     const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k' });
     await repo.link(projectA, ea.id, { isDefault: true });

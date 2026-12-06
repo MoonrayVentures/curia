@@ -15,7 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
-- **Mailbox registry** — mailboxes link to projects with a per-link send mode; nothing reads them yet. (ADR-101)
+- **Mailbox registry** — mailboxes link to projects with send mode, reply-from and inbound handling; unused so far. (ADR-101)
 - **Unified email pipeline design** — ADR-101 and plan: phone triage routes mail to projects; ceo-inbox drafts. (ADR-101)
 - **Pro forma from a spreadsheet** — the Project Manager reads an uploaded pro forma; totals are checked against it.
 - **Pro forma tab** — edit assumptions, read statements by year or month, adopt, download, save to Files.

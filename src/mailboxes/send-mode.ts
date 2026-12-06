@@ -1,6 +1,6 @@
 // send-mode.ts — what a project may do from a mailbox (ADR-101).
 //
-// The effective mode is the strictest of four limits: the mailbox's own capability, the project-mailbox link's setting,
+// The effective mode is the strictest of four limits: the sending mailbox's capability, the project-mailbox link's setting,
 // the matching rule's `send` request, and the outbound gateway. The gateway's checks run at send time on every send, so
 // they are not decided here; this module covers the first three. A rule can only ask for less than the link allows.
 
@@ -15,17 +15,20 @@ export function isSendMode(value: unknown): value is SendMode {
 }
 
 export interface SendModeInputs {
-  /** The mailbox's `can_send` capability. A principal mailbox is always false. */
-  mailboxCanSend: boolean;
+  /**
+   * The `can_send` capability of the mailbox the mail would go out from: the link's reply-from mailbox, or the mailbox
+   * itself when there is none. A principal mailbox is always false.
+   */
+  senderCanSend: boolean;
   /** The project-mailbox link's `send_mode`. */
   linkMode: SendMode;
   /** The matched rule's `send`, when a rule sets one. A rule can lower the mode, never raise it. */
   ruleMode?: SendMode | null;
 }
 
-/** The strictest of the three limits. A mailbox that cannot send is draft-only whatever the link says. */
+/** The strictest of the three limits. A sender that cannot send is draft-only whatever the link says. */
 export function effectiveSendMode(inputs: SendModeInputs): SendMode {
-  if (!inputs.mailboxCanSend) return 'draft_only';
+  if (!inputs.senderCanSend) return 'draft_only';
   const modes: SendMode[] = [inputs.linkMode];
   if (inputs.ruleMode) modes.push(inputs.ruleMode);
   return modes.reduce((strictest, mode) => (RANK[mode] < RANK[strictest] ? mode : strictest));

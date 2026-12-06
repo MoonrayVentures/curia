@@ -69,14 +69,23 @@ Alternatives considered:
    the drafter's task (ADR-046, injection with its trigger). A draft never sees a sibling project's rules or context.
 8. **Drafts first; sending uses the existing gateway unchanged.** "Needs a reply" mail stays on the phone after a
    draft exists, marked "draft ready". Each project-mailbox link has a `send_mode`: `draft_only`, `ask` or `auto`
-   (default `draft_only`). The effective mode is the strictest of the mailbox's `can_send` ceiling, the link's
-   `send_mode`, the matching rule's `send`, and the outbound gateway's own gates. A principal mailbox is capped at
-   `draft_only` whatever the link says. `auto` is a request: the autonomy score, judge, disclosure review and relay
-   budget still apply, and a rule can add restriction but never remove a gate. `send-draft` and
-   `isPrincipalOriginated` (ADR-017) are unchanged.
-9. **The EA gets its own mailbox.** A separate Curia-owned account (an `email_accounts` row) is the sending identity.
-   The owner's personal mailboxes stay read, triage and draft only. The owner is given delegate access to the EA
-   mailbox and watches its Sent folder, alongside the audit log.
+   (default `draft_only`). It applies to the mailbox the mail goes out from, the link's `reply_from_mailbox_id`, or the
+   linked mailbox itself when that is empty. The effective mode is the strictest of that sender's `can_send` ceiling,
+   the link's `send_mode`, the matching rule's `send`, and the outbound gateway's own gates. A principal mailbox
+   never sends, so a project that watches the owner's Gmail and may send names the EA's mailbox as its reply-from.
+   Pointing a link at a sender that cannot send, or removing the sender, lowers the mode to `draft_only`. `auto` is a
+   request: the autonomy score, judge, disclosure review and relay budget still apply, and a rule can add restriction
+   but never remove a gate. `send-draft` and `isPrincipalOriginated` (ADR-017) are unchanged.
+9. **The EA gets its own mailbox, and who answers inbound mail is a per-project setting.** A separate Curia-owned
+   account (an `email_accounts` row) is the EA's identity: people email it, and the coordinator answers, as today.
+   That inbox is not project mail and stays outside the project registry. The owner's personal mailboxes stay read,
+   triage and draft only, and the EA mailbox is where their sends go out from. Each project-mailbox link carries
+   `inbound_handling`: `triage` (default; Curia sorts, labels and drafts and nothing answers the sender) or
+   `conversational` (the coordinator replies). `conversational` is allowed only on a mailbox that can send. A
+   mailbox is polled for triage only while at least one linked project wants `triage`. Because one mailbox can serve
+   several projects, a project's setting applies after the message is assigned to it, so routing has to run before the
+   email adapter hands a shared mailbox's mail to the coordinator (a later phase). The owner is given delegate access
+   to the EA mailbox and watches its Sent folder, alongside the audit log.
 10. **Project labels are written to Gmail** as nested labels (`Project/<name>`), and as categories or folders for
     Outlook.
 

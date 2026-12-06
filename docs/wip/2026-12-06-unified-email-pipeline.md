@@ -57,7 +57,9 @@ mailboxes
   -- (principal, draft-only), phone_inbox_grant_* (principal, read + triage)
 
 project_mailboxes
-  project_id -> venture_nodes, mailbox_id -> mailboxes, is_default, routing_hints jsonb
+  project_id -> venture_nodes, mailbox_id -> mailboxes, is_default, routing_hints jsonb,
+  send_mode ('draft_only' | 'ask' | 'auto'), reply_from_mailbox_id (nullable -> mailboxes; the sender),
+  inbound_handling ('triage' | 'conversational')
   -- many to many; a mailbox with exactly one link, or a default link, never produces unassigned mail
 
 triage_items  (extends the existing item store)
@@ -195,9 +197,16 @@ Each phase leaves the system working. Behavior-suite runs only for touched cases
   up the tree; mailboxes do not.)
 - Project labels are written to Gmail (nested `Project/<name>`; Outlook categories or folders for Outlook).
 - Sendable versus draft-only is a setting on each project-mailbox link (`project_mailboxes.send_mode`:
-  `draft_only` | `ask` | `auto`). The effective mode is the strictest of: the mailbox's `can_send` ceiling, the link's
-  `send_mode`, the matched rule's `send`, and the outbound gateway. A mailbox the agent cannot send from (a
-  principal mailbox) is capped at `draft_only` whatever the link says.
+  `draft_only` | `ask` | `auto`). It applies to the sender: the link's `reply_from_mailbox_id`, or the linked mailbox
+  when that is empty. The effective mode is the strictest of: the sender's `can_send` ceiling, the link's
+  `send_mode`, the matched rule's `send`, and the outbound gateway. A principal mailbox never sends, so a project that
+  watches the owner's Gmail and may send names the EA mailbox as reply-from. Removing or disabling that sender lowers
+  the link to `draft_only`.
+- The EA has its own inbox (the existing `email_accounts` row) where people email it and the coordinator answers. It
+  stays outside the project registry. Per project-mailbox link, `inbound_handling` is `triage` (default) or
+  `conversational`; `conversational` needs a mailbox that can send. Because routing happens after the email
+  adapter's dispatch today, honoring this on a shared mailbox means moving project assignment ahead of that dispatch
+  (a later phase).
 - A separate EA mailbox is recommended (see the discussion in the session): Curia-owned `email_accounts` row for the
   EA identity, principal mailboxes stay read, triage and draft only.
 

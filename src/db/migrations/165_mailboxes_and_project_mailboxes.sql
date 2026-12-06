@@ -40,8 +40,17 @@ CREATE TABLE project_mailboxes (
   mailbox_id    uuid NOT NULL REFERENCES mailboxes (id) ON DELETE CASCADE,
   -- The project that unassigned mail in this mailbox falls to. At most one per mailbox.
   is_default    boolean NOT NULL DEFAULT false,
-  -- What this project may do from this mailbox. The effective mode is the strictest of this, the mailbox's can_send,
-  -- the matching rule's send and the outbound gateway (see src/mailboxes/send-mode.ts).
+  -- Who may answer this project's mail that arrives in this mailbox. 'triage': Curia sorts, labels and drafts for the
+  -- owner and nothing answers the sender on its own. 'conversational': the coordinator replies, as on the EA's own
+  -- inbox. The repository allows 'conversational' only on a mailbox that can send.
+  inbound_handling text NOT NULL DEFAULT 'triage' CHECK (inbound_handling IN ('triage', 'conversational')),
+  -- The mailbox replies and new mail go out from. NULL = this same mailbox. A principal mailbox never sends, so a
+  -- project that watches the owner's Gmail and may send names the EA's mailbox here. If that mailbox is deleted the
+  -- link falls back to this one (the repository first lowers send_mode to draft_only).
+  reply_from_mailbox_id uuid REFERENCES mailboxes (id) ON DELETE SET NULL,
+  -- What this project may do from the sending mailbox (reply_from_mailbox_id, else this mailbox). The effective mode
+  -- is the strictest of this, the sender's can_send, the matching rule's send and the outbound gateway (see
+  -- src/mailboxes/send-mode.ts).
   send_mode     text NOT NULL DEFAULT 'draft_only' CHECK (send_mode IN ('draft_only', 'ask', 'auto')),
   -- Routing hints (sender domains, keywords) the owner approved for this link.
   routing_hints jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(routing_hints) = 'object'),
@@ -51,6 +60,7 @@ CREATE TABLE project_mailboxes (
 );
 CREATE UNIQUE INDEX project_mailboxes_one_default_idx ON project_mailboxes (mailbox_id) WHERE is_default;
 CREATE INDEX project_mailboxes_mailbox_idx ON project_mailboxes (mailbox_id);
+CREATE INDEX project_mailboxes_reply_from_idx ON project_mailboxes (reply_from_mailbox_id) WHERE reply_from_mailbox_id IS NOT NULL;
 
 -- Down Migration
 DROP TABLE IF EXISTS project_mailboxes;

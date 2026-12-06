@@ -5,6 +5,10 @@
 import type { DbPool } from '../db/connection.js';
 import { isSendMode, type SendMode } from './send-mode.js';
 
+/** 'triage': Curia sorts and drafts for the owner. 'conversational': the coordinator answers the sender. */
+export const INBOUND_HANDLINGS = ['triage', 'conversational'] as const;
+export type InboundHandling = (typeof INBOUND_HANDLINGS)[number];
+
 export type MailboxOwnerKind = 'principal' | 'agent';
 
 export interface MailboxRow {
@@ -27,6 +31,10 @@ export interface ProjectMailboxRow {
   projectId: string;
   mailboxId: string;
   isDefault: boolean;
+  inboundHandling: InboundHandling;
+  /** The mailbox replies and new mail go out from; null = the linked mailbox itself. */
+  replyFromMailboxId: string | null;
+  /** What the project may do from the sending mailbox (replyFromMailboxId, else mailboxId). */
   sendMode: SendMode;
   routingHints: Record<string, unknown>;
   createdAt: Date;
@@ -76,6 +84,8 @@ interface DbProjectMailbox {
   project_id: string;
   mailbox_id: string;
   is_default: boolean;
+  inbound_handling: string;
+  reply_from_mailbox_id: string | null;
   send_mode: string;
   routing_hints: Record<string, unknown>;
   created_at: Date;
@@ -84,7 +94,8 @@ interface DbProjectMailbox {
 
 const MAILBOX_COLS =
   'id, name, address, provider, owner_kind, grant_secret_key, can_read, can_triage, can_draft, can_send, enabled, created_at, updated_at';
-const LINK_COLS = 'project_id, mailbox_id, is_default, send_mode, routing_hints, created_at, updated_at';
+const LINK_COLS =
+  'project_id, mailbox_id, is_default, inbound_handling, reply_from_mailbox_id, send_mode, routing_hints, created_at, updated_at';
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -106,13 +117,20 @@ function mapMailbox(r: DbMailbox): MailboxRow {
   };
 }
 
+function isInboundHandling(value: unknown): value is InboundHandling {
+  return typeof value === 'string' && (INBOUND_HANDLINGS as readonly string[]).includes(value);
+}
+
 function mapLink(r: DbProjectMailbox): ProjectMailboxRow {
   // The CHECK constraint on send_mode guarantees one of the three values; a surprise here is a corrupted row.
   if (!isSendMode(r.send_mode)) throw new Error(`project_mailboxes.send_mode has an unknown value: ${r.send_mode}`);
+  if (!isInboundHandling(r.inbound_handling)) throw new Error(`project_mailboxes.inbound_handling has an unknown value: ${r.inbound_handling}`);
   return {
     projectId: r.project_id,
     mailboxId: r.mailbox_id,
     isDefault: r.is_default,
+    inboundHandling: r.inbound_handling,
+    replyFromMailboxId: r.reply_from_mailbox_id,
     sendMode: r.send_mode,
     routingHints: r.routing_hints,
     createdAt: r.created_at,
@@ -204,17 +222,41 @@ export class MailboxesRepo {
     }
   }
 
-  /** A mailbox that can no longer send leaves no link asking for more than a draft. */
+  /**
+   * A mailbox that can no longer send leaves no link that relies on it asking for more than a draft, or leaving the
+   * coordinator to answer. A link relies on it when it is the sender: named as reply-from, or the linked mailbox with
+   * no reply-from.
+   */
   private async capLinksToDraftOnly(mailboxId: string): Promise<void> {
     await this.pool.query(
-      `UPDATE project_mailboxes SET send_mode = 'draft_only', updated_at = now() WHERE mailbox_id = $1 AND send_mode <> 'draft_only'`,
+      `UPDATE project_mailboxes
+          SET send_mode = 'draft_only',
+              inbound_handling = CASE WHEN mailbox_id = $1 THEN 'triage' ELSE inbound_handling END,
+              updated_at = now()
+        WHERE (reply_from_mailbox_id = $1 OR (mailbox_id = $1 AND reply_from_mailbox_id IS NULL))
+          AND (send_mode <> 'draft_only' OR (mailbox_id = $1 AND inbound_handling <> 'triage'))`,
       [mailboxId],
     );
   }
 
+  /** Deleting a mailbox drops its links; links that sent through it fall back to their own mailbox, as draft-only. */
   async delete(id: string): Promise<boolean> {
-    const { rowCount } = await this.pool.query('DELETE FROM mailboxes WHERE id = $1', [id]);
-    return (rowCount ?? 0) > 0;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE project_mailboxes SET send_mode = 'draft_only', reply_from_mailbox_id = NULL, updated_at = now() WHERE reply_from_mailbox_id = $1`,
+        [id],
+      );
+      const { rowCount } = await client.query('DELETE FROM mailboxes WHERE id = $1', [id]);
+      await client.query('COMMIT');
+      return (rowCount ?? 0) > 0;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   // ── Links to projects ────────────────────────────────────────────────────────────────────────────
@@ -236,31 +278,40 @@ export class MailboxesRepo {
     return rows.map(mapLink);
   }
 
-  /** Mailboxes worth triaging: enabled, triage allowed, and linked to at least one project. */
+  /** Mailboxes worth triaging: enabled, triage allowed, and linked to at least one project that wants triage, not an answer. */
   async triageMailboxes(): Promise<MailboxRow[]> {
     const { rows } = await this.pool.query<DbMailbox>(
       `SELECT ${MAILBOX_COLS} FROM mailboxes m
         WHERE m.enabled AND m.can_triage
-          AND EXISTS (SELECT 1 FROM project_mailboxes l WHERE l.mailbox_id = m.id)
+          AND EXISTS (SELECT 1 FROM project_mailboxes l WHERE l.mailbox_id = m.id AND l.inbound_handling = 'triage')
         ORDER BY m.name ASC`,
     );
     return rows.map(mapMailbox);
   }
 
   /**
-   * Links a mailbox to a project. The mode starts at draft_only unless one is given, and is refused when the mailbox
-   * cannot send. Linking twice changes nothing and returns the existing link.
+   * Links a mailbox to a project. The mode starts at draft_only unless one is given, and is refused when the sending
+   * mailbox (the reply-from mailbox, else this one) cannot send. Inbound handling starts at 'triage'. Linking twice
+   * changes nothing and returns the existing link.
    */
-  async link(projectId: string, mailboxId: string, options: { sendMode?: SendMode; isDefault?: boolean } = {}): Promise<ProjectMailboxRow> {
+  async link(
+    projectId: string,
+    mailboxId: string,
+    options: { sendMode?: SendMode; isDefault?: boolean; inboundHandling?: InboundHandling; replyFromMailboxId?: string | null } = {},
+  ): Promise<ProjectMailboxRow> {
     const mailbox = await this.get(mailboxId);
     if (!mailbox) throw new MailboxError('not_found', 'No such mailbox.');
     const sendMode = options.sendMode ?? 'draft_only';
-    this.checkLinkMode(mailbox, sendMode);
+    const inboundHandling = options.inboundHandling ?? 'triage';
+    const sender = await this.resolveSender(mailbox, options.replyFromMailboxId ?? null);
+    this.checkLinkMode(sender, sendMode);
+    this.checkInboundHandling(mailbox, inboundHandling);
     try {
       await this.pool.query(
-        `INSERT INTO project_mailboxes (project_id, mailbox_id, send_mode) VALUES ($1, $2, $3)
+        `INSERT INTO project_mailboxes (project_id, mailbox_id, send_mode, inbound_handling, reply_from_mailbox_id)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (project_id, mailbox_id) DO NOTHING`,
-        [projectId, mailboxId, sendMode],
+        [projectId, mailboxId, sendMode, inboundHandling, sender.id === mailbox.id ? null : sender.id],
       );
     } catch (err) {
       if (isForeignKeyViolation(err)) throw new MailboxError('not_found', 'No such project.');
@@ -283,9 +334,9 @@ export class MailboxesRepo {
   }
 
   async setSendMode(projectId: string, mailboxId: string, sendMode: SendMode): Promise<ProjectMailboxRow> {
-    const mailbox = await this.get(mailboxId);
-    if (!mailbox) throw new MailboxError('not_found', 'No such mailbox.');
-    this.checkLinkMode(mailbox, sendMode);
+    const { mailbox, link } = await this.getLink(projectId, mailboxId);
+    const sender = await this.resolveSender(mailbox, link.replyFromMailboxId);
+    this.checkLinkMode(sender, sendMode);
     const { rows } = await this.pool.query<DbProjectMailbox>(
       `UPDATE project_mailboxes SET send_mode = $3, updated_at = now() WHERE project_id = $1 AND mailbox_id = $2 RETURNING ${LINK_COLS}`,
       [projectId, mailboxId, sendMode],
@@ -323,9 +374,64 @@ export class MailboxesRepo {
     return mapLink(rows[0]);
   }
 
-  private checkLinkMode(mailbox: MailboxRow, sendMode: SendMode): void {
-    if (sendMode !== 'draft_only' && !mailbox.canSend) {
-      throw new MailboxError('invalid', `${mailbox.address} cannot send, so a project can only draft from it.`);
+  /**
+   * Names the mailbox this link's mail goes out from. Null = the link's own mailbox. The sender must be able to send,
+   * unless the project only drafts; that is checked against the mode by checkLinkMode.
+   */
+  async setReplyFrom(projectId: string, mailboxId: string, replyFromMailboxId: string | null): Promise<ProjectMailboxRow> {
+    const { mailbox, link } = await this.getLink(projectId, mailboxId);
+    const sender = await this.resolveSender(mailbox, replyFromMailboxId);
+    // Moving to a sender that cannot send lowers the mode instead of refusing: the owner asked for a draft-only sender.
+    const sendMode = sender.canSend ? link.sendMode : 'draft_only';
+    const handling = replyFromMailboxId === null && !mailbox.canSend ? 'triage' : link.inboundHandling;
+    const { rows } = await this.pool.query<DbProjectMailbox>(
+      `UPDATE project_mailboxes SET reply_from_mailbox_id = $3, send_mode = $4, inbound_handling = $5, updated_at = now()
+        WHERE project_id = $1 AND mailbox_id = $2 RETURNING ${LINK_COLS}`,
+      [projectId, mailboxId, sender.id === mailbox.id ? null : sender.id, sendMode, handling],
+    );
+    return mapLink(rows[0]!); // the link was read just above
+  }
+
+  /** Who answers mail this project receives in the mailbox. 'conversational' needs a mailbox that can send. */
+  async setInboundHandling(projectId: string, mailboxId: string, handling: InboundHandling): Promise<ProjectMailboxRow> {
+    const { mailbox } = await this.getLink(projectId, mailboxId);
+    this.checkInboundHandling(mailbox, handling);
+    const { rows } = await this.pool.query<DbProjectMailbox>(
+      `UPDATE project_mailboxes SET inbound_handling = $3, updated_at = now() WHERE project_id = $1 AND mailbox_id = $2 RETURNING ${LINK_COLS}`,
+      [projectId, mailboxId, handling],
+    );
+    return mapLink(rows[0]!); // the link was read just above
+  }
+
+  private async getLink(projectId: string, mailboxId: string): Promise<{ mailbox: MailboxRow; link: ProjectMailboxRow }> {
+    const mailbox = await this.get(mailboxId);
+    if (!mailbox) throw new MailboxError('not_found', 'No such mailbox.');
+    const { rows } = await this.pool.query<DbProjectMailbox>(
+      `SELECT ${LINK_COLS} FROM project_mailboxes WHERE project_id = $1 AND mailbox_id = $2`,
+      [projectId, mailboxId],
+    );
+    if (!rows[0]) throw new MailboxError('not_found', 'That mailbox is not linked to that project.');
+    return { mailbox, link: mapLink(rows[0]) };
+  }
+
+  /** The mailbox mail goes out from: the named reply-from mailbox, or the linked mailbox itself. */
+  private async resolveSender(mailbox: MailboxRow, replyFromMailboxId: string | null): Promise<MailboxRow> {
+    if (replyFromMailboxId === null || replyFromMailboxId === mailbox.id) return mailbox;
+    const sender = await this.get(replyFromMailboxId);
+    if (!sender) throw new MailboxError('not_found', 'No such reply-from mailbox.');
+    if (!sender.canSend) throw new MailboxError('invalid', `${sender.address} cannot send, so it cannot be the reply-from mailbox.`);
+    return sender;
+  }
+
+  private checkLinkMode(sender: MailboxRow, sendMode: SendMode): void {
+    if (sendMode !== 'draft_only' && !sender.canSend) {
+      throw new MailboxError('invalid', `${sender.address} cannot send, so a project can only draft from it.`);
+    }
+  }
+
+  private checkInboundHandling(mailbox: MailboxRow, handling: InboundHandling): void {
+    if (handling === 'conversational' && !mailbox.canSend) {
+      throw new MailboxError('invalid', `${mailbox.address} cannot send, so the coordinator cannot answer mail in it.`);
     }
   }
 }
