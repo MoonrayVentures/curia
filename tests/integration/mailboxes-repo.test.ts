@@ -301,6 +301,7 @@ describeIf('project mailbox routes (integration)', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: DATABASE_URL });
+    await requireCuriaTestDatabase(pool);
     repo = new MailboxesRepo(pool);
   });
   afterAll(async () => {
