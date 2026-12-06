@@ -188,6 +188,71 @@ describeIf('books batches', () => {
     expect(await store.reviewCount()).toBe(before - 1);                             // b was posted and left review; c failed and is still counted
     expect(await store.reviewCards(1)).toHaveLength(1);
   });
+
+  describe('sending flagged rows unreconciled (ADR-101)', () => {
+    const accounts = new Set(['Office Expenses', 'Bank charges']);
+    const flagged = (id: string, extra: Record<string, unknown> = {}) =>
+      row(id, { flags: [{ kind: 'amount_differs' }, { kind: 'large_amount' }], category: 'Office Expenses', ...extra });
+
+    it('approves the rows with their open flags, and hands those flags to the agent', async () => {
+      const id = newBatch();
+      await store.upsertBatch(id, {}, [flagged('r1'), flagged('r2', { flags: [{ kind: 'needs_category' }], category: null })]);
+      await store.editRow(id, 'r2', { category: 'Bank charges' });
+      expect(await store.sendUnreconciled(id, ['r1', 'r2'], accounts)).toBe(2);
+
+      const b = await store.getBatch(id);
+      expect(b.rows.map(r => [r.id, r.decision, r.unreconciled])).toEqual([['r1', 'approved', ['amount_differs']], ['r2', 'approved', ['needs_category']]]);
+      expect((await store.listBatches()).find(x => x.batch_id === id)).toMatchObject({ approved: 2, unreconciled: 2 });
+
+      const offered = (await store.approvedForPosting()).find(x => x.batch_id === id)!;
+      expect(offered.rows).toEqual([
+        expect.objectContaining({ id: 'r1', unreconciled: ['amount_differs'], category: 'Office Expenses' }),
+        expect.objectContaining({ id: 'r2', unreconciled: ['needs_category'], category: 'Bank charges' }),
+      ]);
+      await store.recordResults(id, { r1: { status: 'posted', qbo_id: '9', entity: 'Purchase' } });
+      expect((await store.getBatch(id)).rows.find(r => r.id === 'r1')).toMatchObject({ unreconciled: ['amount_differs'], result: { status: 'posted' } });
+    });
+
+    it('a pushed row cannot mark itself unreconciled', async () => {
+      const id = newBatch();
+      await store.upsertBatch(id, {}, [flagged('r1', { unreconciled: ['amount_differs'] })]);
+      await store.decide(id, ['r1'], 'approved');
+      expect((await store.getBatch(id)).rows[0]).toMatchObject({ unreconciled: null });
+      const offered = (await store.approvedForPosting()).find(x => x.batch_id === id)!;
+      expect(offered.rows[0]).not.toHaveProperty('unreconciled');
+    });
+
+    it('refuses the whole request if any row cannot go, and changes nothing', async () => {
+      const id = newBatch();
+      await store.upsertBatch(id, {}, [
+        flagged('ok'), flagged('matched', { qbo_status: 'already booked' }), flagged('clean', { flags: [] }),
+        flagged('typo', { category: 'Ofice Expenses' }), flagged('none', { category: null }),
+      ]);
+      await expect(store.sendUnreconciled(id, ['ok', 'matched'], accounts)).rejects.toThrow('book it twice');
+      await expect(store.sendUnreconciled(id, ['ok', 'clean'], accounts)).rejects.toThrow('approve it instead');
+      await expect(store.sendUnreconciled(id, ['ok', 'typo'], accounts)).rejects.toThrow('not an account in QuickBooks');
+      await expect(store.sendUnreconciled(id, ['ok', 'none'], accounts)).rejects.toThrow('needs a QuickBooks account');
+      await expect(store.sendUnreconciled(id, ['ok', 'missing'], accounts)).rejects.toMatchObject({ kind: 'not_found' });
+      expect((await store.getBatch(id)).rows.every(r => r.decision === 'pending' && r.unreconciled === null)).toBe(true);
+    });
+
+    it('ends with any ordinary decision, or when the agent hands the row back', async () => {
+      const id = newBatch();
+      await store.upsertBatch(id, {}, [flagged('r1'), flagged('r2')]);
+      await store.sendUnreconciled(id, ['r1', 'r2'], accounts);
+      await store.decide(id, ['r1'], 'pending');
+      expect((await store.getBatch(id)).rows.find(r => r.id === 'r1')!.unreconciled).toBeNull();
+
+      await store.approvedForPosting();
+      await store.recordResults(id, { r2: { status: 'manual', message: 'unresolved flag: amount_differs' } });
+      expect((await store.getBatch(id)).rows.find(r => r.id === 'r2')).toMatchObject({ decision: 'pending', unreconciled: null });
+
+      await store.sendUnreconciled(id, ['r2'], accounts);
+      await store.approvedForPosting();
+      await store.recordResults(id, { r2: { status: 'posted', qbo_id: '10' } });
+      await expect(store.sendUnreconciled(id, ['r2'], accounts)).rejects.toMatchObject({ kind: 'locked' });
+    });
+  });
 });
 
 // Company expense reports (ADR-076). They live in this file because they push batch rows, and the counts above are of

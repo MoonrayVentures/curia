@@ -14,6 +14,7 @@ Mac mini ── POST /books/batches/:id/results ▶ Curia (posted / manual / fai
 - A row applied to a company expense report is **held** ([expense reports](expense-reports.md)): it cannot be approved, `GET /books/batches/approved` leaves it out, a re-push does not change it, and it no longer counts as waiting for review. Removing the payment releases it.
 - A row is stored exactly as pushed (`data`). The owner's changes live in `edits` (only `category`, `tax_code`, `location`, `class`, `payee`; text up to 200 characters) and are merged over `data` when read. Pushing the same batch id again adds new rows and refreshes the report, but never touches an edit, a decision or a result; a row's pushed data is refreshed only while it is still pending and not posted. A row repaying an expense report keeps its data, except `qbo_status`.
 - Decision per row: `pending`, `approved`, `skipped`. A row with an open `needs_category`, `row_error`, `unpaired_transfer`, `amount_differs` or `date_differs` flag cannot be approved while it has no category. Approving several rows is all or nothing.
+- **Send unreconciled** ([ADR-101](../adr/101-flagged-books-rows-can-be-sent-to-quickbooks-unreconciled.md)): the owner can approve a flagged row to be finished in QuickBooks. It must have an open blocking flag (otherwise approve it as usual), must not be matched to an entry already in QuickBooks (`qbo_status` `already booked` or `TIMING`), and needs a category that is the full name of an account in QuickBooks' live list. The open flag kinds are kept in `unreconciled` and handed to the agent; any other decision, or a `failed` or `manual` result, clears them. A pushed row's own `unreconciled` field is dropped.
 - The agent only receives rows that are approved and have no result yet. Results: `posted` is final and locks the row (no edit, decision change or second result), and is recorded for any row the agent was handed, even if the approval has been undone; `failed` and `manual` send the row back to pending with the message shown; `skipped` closes it. Approving a row again clears an earlier failed or manual result.
 - Row text comes from bank files and is untrusted: it is stored and returned as JSON and shown as plain text, never as HTML.
 
@@ -24,17 +25,18 @@ Books token (`Authorization: Bearer <books token>`, same token as `/books/qbo/*`
 | Route | Body | Returns |
 |---|---|---|
 | `POST /books/batches` | `{batch: {batch_id, revision, rows: [...]}, report: {...}}`, up to 2000 rows and 2 MB; `batch_id` is 8 to 64 hex characters; every row needs string `id`, `amount`, `date`, `description` | `{ok, rows}` |
-| `GET /books/batches/approved` | | `{batches: [{batch_id, rows: [row with edits merged, id included]}]}` |
+| `GET /books/batches/approved` | | `{batches: [{batch_id, rows: [row with edits merged, id included, and `unreconciled: [flag kinds]` on a row sent unreconciled]}]}` |
 | `POST /books/batches/:id/results` | `{results: {rowId: {status: posted\|manual\|failed\|skipped, qbo_id?, entity?, message?}}}` | `{ok, recorded, ignored: [rowIds]}` (ignored: never handed over, already reported, or unknown) |
 
 Signed-in owner (session cookie or bootstrap secret):
 
 | Route | Body | Returns |
 |---|---|---|
-| `GET /api/books/batches` | | `{batches: [{batch_id, created_at, status, rows, pending, approved, skipped, posted, failed, manual, report}]}` |
-| `GET /api/books/batches/:id` | | `{batch_id, created_at, status, report, rows: [{id, row, decision, result, edits}]}` |
+| `GET /api/books/batches` | | `{batches: [{batch_id, created_at, status, rows, pending, approved, skipped, posted, failed, manual, unreconciled, report}]}` |
+| `GET /api/books/batches/:id` | | `{batch_id, created_at, status, report, rows: [{id, row, decision, result, edits, unreconciled}]}` |
 | `PATCH /api/books/batches/:id/rows/:rowId` | `{edits: {category?, tax_code?, location?, class?, payee?}}` (null or empty removes an edit) | `{row}` |
 | `POST /api/books/batches/:id/decide` | `{row_ids: [...], decision: approved\|skipped\|pending}` | `{ok, updated}` |
+| `POST /api/books/batches/:id/send-unreconciled` | `{row_ids: [...]}` | `{ok, updated}`; 409 when QuickBooks cannot be read to check the accounts |
 
 Errors: 400 bad input or a row that cannot be approved (the message says why), 404 unknown batch or row, 409 the row is posted or no longer pending.
 
