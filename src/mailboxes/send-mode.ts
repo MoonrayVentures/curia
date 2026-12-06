@@ -1,4 +1,4 @@
-// send-mode.ts — what a project may do from a mailbox (ADR-101).
+// send-mode.ts — what a project may do from a mailbox (ADR-102).
 //
 // The effective mode is the strictest of four limits: the sending mailbox's capability, the project-mailbox link's setting,
 // the matching rule's `send` request, and the outbound gateway. The gateway's checks run at send time on every send, so

@@ -3325,7 +3325,7 @@ async function main(): Promise<void> {
   const triageItems = new PgTriageStore(pool);
   const triagePreferences = new PgPreferenceStore(pool);
   const triageUnsubscribes = new PgUnsubscribeStore(pool);
-  // Mailbox registry (ADR-101): filled from the existing phone, EA and ceo-inbox grants. A failure leaves triage on the
+  // Mailbox registry (ADR-102): filled from the existing phone, EA and ceo-inbox grants. A failure leaves triage on the
   // phone mailboxes it used before the registry existed.
   const mailboxesRepo = new MailboxesRepo(pool);
   try {

@@ -15,9 +15,9 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
-- **Mailbox registry** — mailboxes link to projects with send mode, reply-from and inbound handling; unused so far. (ADR-101)
-- **Mailbox registry seeding** — phone, EA and ceo-inbox mailboxes are registered at boot; triage reads its list from it. (ADR-101)
-- **Unified email pipeline design** — ADR-101 and plan: phone triage routes mail to projects; ceo-inbox drafts. (ADR-101)
+- **Mailbox registry** — mailboxes link to projects with send mode, reply-from and inbound handling; unused so far. (ADR-102)
+- **Mailbox registry seeding** — phone, EA and ceo-inbox mailboxes are registered at boot; triage reads its list from it. (ADR-102)
+- **Unified email pipeline design** — ADR-102 and plan: phone triage routes mail to projects; ceo-inbox drafts. (ADR-102)
 - **Pro forma from a spreadsheet** — the Project Manager reads an uploaded pro forma; totals are checked against it.
 - **Pro forma tab** — edit assumptions, read statements by year or month, adopt, download, save to Files.
 - **Pro forma model** — three balancing statements built from versioned assumptions, exportable as .xlsx. (ADR-099)

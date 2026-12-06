@@ -1,4 +1,4 @@
-# ADR-101: Phone triage classifies and routes mail to projects; ceo-inbox drafts; each project keeps its own rules
+# ADR-102: Phone triage classifies and routes mail to projects; ceo-inbox drafts; each project keeps its own rules
 
 Date: 2026-12-06
 Status: Accepted

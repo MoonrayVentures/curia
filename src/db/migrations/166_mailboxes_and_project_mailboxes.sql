@@ -1,6 +1,6 @@
 -- Up Migration
 --
--- ADR-101: one registry of mailboxes, linked to projects (venture_nodes).
+-- ADR-102: one registry of mailboxes, linked to projects (venture_nodes).
 --
 -- A mailbox is an address Curia can read, triage, draft in or send from. The row holds only non-secret identity and
 -- capabilities; the Nylas grant stays in the vault under grant_secret_key (ADR-020). The three existing grant systems
@@ -26,7 +26,7 @@ CREATE TABLE mailboxes (
   enabled          boolean NOT NULL DEFAULT true,
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now(),
-  -- A principal mailbox can never be made sendable, whatever a link says (ADR-101).
+  -- A principal mailbox can never be made sendable, whatever a link says (ADR-102).
   CONSTRAINT mailboxes_principal_never_sends CHECK (owner_kind = 'agent' OR can_send = false),
   -- Sending and drafting need to read the thread first.
   CONSTRAINT mailboxes_send_needs_draft CHECK (can_send = false OR can_draft = true)
@@ -35,7 +35,7 @@ CREATE UNIQUE INDEX mailboxes_name_idx ON mailboxes (name);
 CREATE UNIQUE INDEX mailboxes_address_idx ON mailboxes (lower(address));
 
 -- Which projects a mailbox serves. Many to many, explicit per project: a project does not inherit its parent's
--- mailboxes (ADR-101).
+-- mailboxes (ADR-102).
 CREATE TABLE project_mailboxes (
   project_id    uuid NOT NULL REFERENCES venture_nodes (id) ON DELETE CASCADE,
   mailbox_id    uuid NOT NULL REFERENCES mailboxes (id) ON DELETE CASCADE,

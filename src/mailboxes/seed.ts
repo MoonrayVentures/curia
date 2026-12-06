@@ -1,4 +1,4 @@
-// seed.ts — fills the mailbox registry from the three mailbox systems that already exist (ADR-101, phase 1b).
+// seed.ts — fills the mailbox registry from the three mailbox systems that already exist (ADR-102, phase 1b).
 //
 //   phone_inbox_grant_<id>   the owner's phone mailboxes: read and triage, never send.
 //   email_accounts           mailboxes Curia owns (the EA): can send, answered by the coordinator, so not triaged.

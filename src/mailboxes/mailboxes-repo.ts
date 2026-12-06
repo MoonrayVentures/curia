@@ -1,4 +1,4 @@
-// mailboxes-repo.ts — the mailbox registry and its links to projects (ADR-101, migration 165).
+// mailboxes-repo.ts — the mailbox registry and its links to projects (ADR-102, migration 166).
 //
 // All queries are parameterized. A mailbox row holds no secret: the grant lives in the vault under grantSecretKey.
 
@@ -275,7 +275,7 @@ export class MailboxesRepo {
     return rows.map(mapLink);
   }
 
-  /** The projects a mailbox serves: the candidates when mail arrives in it (ADR-101). */
+  /** The projects a mailbox serves: the candidates when mail arrives in it (ADR-102). */
   async linksForMailbox(mailboxId: string): Promise<ProjectMailboxRow[]> {
     const { rows } = await this.pool.query<DbProjectMailbox>(
       `SELECT ${LINK_COLS} FROM project_mailboxes WHERE mailbox_id = $1 ORDER BY created_at ASC`,
@@ -286,7 +286,7 @@ export class MailboxesRepo {
 
   /**
    * Mailboxes worth triaging: enabled and triage allowed. A mailbox no project claims is still triaged, its mail
-   * going to the unassigned bucket (ADR-101); one whose every project wants the coordinator to answer is not.
+   * going to the unassigned bucket (ADR-102); one whose every project wants the coordinator to answer is not.
    */
   async triageMailboxes(): Promise<MailboxRow[]> {
     const { rows } = await this.pool.query<DbMailbox>(

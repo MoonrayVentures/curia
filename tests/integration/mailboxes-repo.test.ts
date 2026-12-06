@@ -1,4 +1,4 @@
-// Integration tests for MailboxesRepo — requires Postgres with migration 165 applied.
+// Integration tests for MailboxesRepo — requires Postgres with migration 166 applied.
 // Skips gracefully when DATABASE_URL is unset. The seeding tests live here too: files run in parallel and both clear the
 // same tables, so separate files would deadlock.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -24,7 +24,7 @@ describeIf('MailboxesRepo (integration)', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: DATABASE_URL });
-    await pool.query('SELECT 1 FROM mailboxes LIMIT 0'); // fails loudly if migration 165 is not applied
+    await pool.query('SELECT 1 FROM mailboxes LIMIT 0'); // fails loudly if migration 166 is not applied
     repo = new MailboxesRepo(pool);
   });
   afterAll(async () => {

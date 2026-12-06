@@ -8,7 +8,7 @@
 //   nylas_api_key, nylas_region     shared with /phone/inbox
 //   phone_inbox_grant_<account>     Nylas grant per mailbox (personal | moonray | work_outlook)
 //
-// Which mailboxes to watch comes from the mailbox registry (ADR-101) when it is given and has any; the three phone
+// Which mailboxes to watch comes from the mailbox registry (ADR-102) when it is given and has any; the three phone
 // mailboxes above are the fallback, so triage keeps working if the registry is empty or cannot be read.
 
 import type { EventBus } from '../bus/bus.js';
