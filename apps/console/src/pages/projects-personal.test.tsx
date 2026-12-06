@@ -41,9 +41,9 @@ async function show(element: ReactElement) {
 const tabs = () => [...host.querySelectorAll('a.ven-tab')].map(a => a.textContent);
 
 describe('a personal project', () => {
-  it('shows only its Scorecard, Issues, To-dos and Files tabs', async () => {
+  it('shows only its Scorecard, Issues, To-dos, Files and Email tabs', async () => {
     await show(<ProjectsShell active="scorecard" nodeId="me" client={{ loadNodes }}><p>the scorecard</p></ProjectsShell>);
-    expect(tabs()).toEqual(['Businesses', 'Data', 'Scorecard', 'To-dos', 'Issues', 'Files']);
+    expect(tabs()).toEqual(['Businesses', 'Data', 'Scorecard', 'To-dos', 'Issues', 'Files', 'Email']);
     expect(host.textContent).toContain('the scorecard');
   });
 
@@ -59,7 +59,7 @@ describe('a personal project', () => {
 
   it('leaves a business with every tab', async () => {
     await show(<ProjectsShell active="vision" nodeId="shop" client={{ loadNodes }}><p>the vision</p></ProjectsShell>);
-    expect(tabs()).toEqual(['Businesses', 'Data', 'Vision', 'Pro forma', 'Scorecard', 'Rocks', 'To-dos', 'Issues', 'Meeting', 'Files']);
+    expect(tabs()).toEqual(['Businesses', 'Data', 'Vision', 'Pro forma', 'Scorecard', 'Rocks', 'To-dos', 'Issues', 'Meeting', 'Files', 'Email']);
     expect(host.textContent).toContain('the vision');
   });
 
@@ -69,7 +69,7 @@ describe('a personal project', () => {
     const link = [...host.querySelectorAll<HTMLAnchorElement>('a.ven-node-name')].find(a => a.textContent === 'Fitness')!;
     expect(link.getAttribute('href')).toBe('/projects/me/scorecard');
     expect(link.closest('li')!.textContent).toContain('Personal project');
-    expect(link.closest('li')!.textContent).toContain('Scorecard, issues, to-dos and files');
+    expect(link.closest('li')!.textContent).toContain('Scorecard, issues, to-dos, files and email');
   });
 
   it('is made with no parent and no fiscal year to choose', async () => {
@@ -82,7 +82,7 @@ describe('a personal project', () => {
     expect(host.querySelector('select[id$="-parent"]')).toBeNull();
     expect(host.querySelector('select[id$="-fy"]')).toBeNull();
     expect(host.textContent).toContain('A personal project stands on its own');
-    expect(host.textContent).toContain('a scorecard, issues, to-dos and files');
+    expect(host.textContent).toContain('a scorecard, issues, to-dos, files and email');
     const name = host.querySelector<HTMLInputElement>('input[id$="-name"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Reading');

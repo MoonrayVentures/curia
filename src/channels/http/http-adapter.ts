@@ -40,6 +40,9 @@ import { consoleRoutes } from './routes/console.js';
 import { knowledgeGraphRoutes } from './routes/kg.js';
 import { taskRoutes } from './routes/tasks.js';
 import { ventureRoutes } from './routes/ventures.js';
+import { ventureMailboxRoutes } from './routes/ventures-mailboxes.js';
+import { MailboxesRepo } from '../../mailboxes/mailboxes-repo.js';
+import { EmailAccountsRepo } from '../email/email-accounts-repo.js';
 import { ventureTractionRoutes } from './routes/ventures-traction.js';
 import { ventureIssueRoutes } from './routes/ventures-issues.js';
 import { IssueStore } from '../../ventures/issue-store.js';
@@ -751,6 +754,19 @@ export class HttpAdapter implements Channel {
       await this.app.register(ventureRoutes, {
         logger, nodes: new NodeStore(pool), vision: new VisionStore(pool), webAppBootstrapSecret, sessions,
       });
+      // The mailboxes a project uses, on its Email tab (ADR-102). Needs the vault, where a grant id is written.
+      if (this.config.secretsService) {
+        const { inboxTriage } = this.config;
+        await this.app.register(ventureMailboxRoutes, {
+          logger,
+          mailboxes: new MailboxesRepo(pool),
+          emailAccounts: new EmailAccountsRepo(pool),
+          secrets: this.config.secretsService,
+          ...(inboxTriage ? { onChanged: () => inboxTriage.reload() } : {}),
+          webAppBootstrapSecret,
+          sessions,
+        });
+      }
       // Goals, rocks and their tasks make manual-only tasks through the task repository (ADR-087).
       // Files the owner attaches in the web chat (a business plan, a pro forma): kept 7 days unless filed to a business.
       await this.app.register(chatFileRoutes, { logger, files: new ChatFileStore(pool, logger), webAppBootstrapSecret, sessions });

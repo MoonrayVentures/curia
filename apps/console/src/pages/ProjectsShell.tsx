@@ -8,7 +8,7 @@ import { PERSONAL_TABS, ventureClient, type NodeKind, type VentureLoad } from '.
 import { ProjectsAssistant } from './chat/ProjectsAssistant.js';
 import '../styles/projects.css';
 
-export type ProjectsTab = 'overview' | 'vision' | 'proforma' | 'rocks' | 'todos' | 'issues' | 'scorecard' | 'meeting' | 'files' | 'data';
+export type ProjectsTab = 'overview' | 'vision' | 'proforma' | 'rocks' | 'todos' | 'issues' | 'scorecard' | 'meeting' | 'files' | 'mailboxes' | 'data';
 
 type NodeTab = Exclude<ProjectsTab, 'overview' | 'data'>;
 const NODE_TABS: Array<{ tab: NodeTab; label: string; to: `/projects/$nodeId/${NodeTab}` }> = [
@@ -20,6 +20,7 @@ const NODE_TABS: Array<{ tab: NodeTab; label: string; to: `/projects/$nodeId/${N
   { tab: 'issues', label: 'Issues', to: '/projects/$nodeId/issues' },
   { tab: 'meeting', label: 'Meeting', to: '/projects/$nodeId/meeting' },
   { tab: 'files', label: 'Files', to: '/projects/$nodeId/files' },
+  { tab: 'mailboxes', label: 'Email', to: '/projects/$nodeId/mailboxes' },
 ];
 const keptByPersonal = (tab: ProjectsTab): boolean => (PERSONAL_TABS as readonly string[]).includes(tab);
 
@@ -52,7 +53,7 @@ export function ProjectsShell({ active, nodeId, children, client = ventureClient
   const node = useOpenNode(nodeId, client);
   const personal = node?.kind === 'personal';
   const tabs = NODE_TABS.filter(t => !personal || keptByPersonal(t.tab));
-  // A personal project keeps a scorecard, issues, to-dos and files (ADR-098); any other tab of it says so rather than show nothing.
+  // A personal project keeps a scorecard, issues, to-dos, files (ADR-098) and its mailboxes (ADR-102); any other tab of it says so rather than show nothing.
   const outside = personal && nodeId !== undefined && active !== 'overview' && active !== 'data' && !keptByPersonal(active);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -87,7 +88,7 @@ export function ProjectsShell({ active, nodeId, children, client = ventureClient
                   ? (
                     <div className="dash-card" role="status">
                       <h2 className="dash-card-title">Not part of a personal project</h2>
-                      <p className="dash-card-quiet">A personal project keeps a scorecard, issues, to-dos and files. Change it to a business on the Businesses tab to plan a vision, a pro forma, rocks and meetings.</p>
+                      <p className="dash-card-quiet">A personal project keeps a scorecard, issues, to-dos, files and email. Change it to a business on the Businesses tab to plan a vision, a pro forma, rocks and meetings.</p>
                     </div>
                   )
                   : <div key={version}>{children}</div>)}

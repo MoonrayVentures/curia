@@ -53,6 +53,7 @@ const RocksPage = lazy(() => import('./pages/RocksPage'));
 const TodosPage = lazy(() => import('./pages/TodosPage'));
 const IssuesPage = lazy(() => import('./pages/IssuesPage'));
 const ProjectFilesPage = lazy(() => import('./pages/ProjectFilesPage'));
+const ProjectMailboxesPage = lazy(() => import('./pages/ProjectMailboxesPage'));
 const ProFormaPage = lazy(() => import('./pages/ProFormaPage'));
 const ScorecardPage = lazy(() => import('./pages/ScorecardPage'));
 const MeetingPage = lazy(() => import('./pages/MeetingPage'));
@@ -283,6 +284,12 @@ const projectsFilesRoute = createRoute({
   component: ProjectFilesPage,
 });
 
+const projectsMailboxesRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/projects/$nodeId/mailboxes',
+  component: ProjectMailboxesPage,
+});
+
 const projectsProFormaRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/projects/$nodeId/proforma',
@@ -441,6 +448,7 @@ const routeTree = rootRoute.addChildren([
     projectsTodosRoute,
     projectsIssuesRoute,
     projectsFilesRoute,
+    projectsMailboxesRoute,
     projectsProFormaRoute,
     projectsScorecardRoute,
     projectsDataRoute,
