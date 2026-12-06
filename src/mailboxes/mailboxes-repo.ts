@@ -375,6 +375,14 @@ export class MailboxesRepo {
     }
   }
 
+  /** This project stops being the mailbox's default; the mailbox then has none. */
+  async clearDefault(projectId: string, mailboxId: string): Promise<void> {
+    await this.pool.query(
+      'UPDATE project_mailboxes SET is_default = false, updated_at = now() WHERE project_id = $1 AND mailbox_id = $2',
+      [projectId, mailboxId],
+    );
+  }
+
   async setRoutingHints(projectId: string, mailboxId: string, hints: Record<string, unknown>): Promise<ProjectMailboxRow> {
     const { rows } = await this.pool.query<DbProjectMailbox>(
       `UPDATE project_mailboxes SET routing_hints = $3::jsonb, updated_at = now() WHERE project_id = $1 AND mailbox_id = $2 RETURNING ${LINK_COLS}`,

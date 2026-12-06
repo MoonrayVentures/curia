@@ -3,6 +3,8 @@
 // same tables, so separate files would deadlock.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import pg from 'pg';
+import Fastify from 'fastify';
+import { ventureMailboxRoutes, mailboxNameFor } from '../../src/channels/http/routes/ventures-mailboxes.js';
 import { MailboxesRepo, MailboxError } from '../../src/mailboxes/mailboxes-repo.js';
 import { seedMailboxes } from '../../src/mailboxes/seed.js';
 import { createSilentLogger } from '../../src/logger.js';
@@ -267,3 +269,114 @@ describeIf('seedMailboxes (integration)', () => {
     expect(result.created.sort()).toEqual(['ceo-inbox', 'personal']);
   });
 });
+
+describeIf('project mailbox routes (integration)', () => {
+  let pool: pg.Pool;
+  let repo: MailboxesRepo;
+  let project: string;
+  let vault: Map<string, string>;
+  let nylasStatus = 200;
+  let changes = 0;
+  const secret = 'bootstrap-test-secret';
+  const headers = { 'x-web-bootstrap-secret': secret };
+
+  async function build() {
+    const app = Fastify();
+    await app.register(ventureMailboxRoutes, {
+      logger: createSilentLogger(),
+      mailboxes: repo,
+      emailAccounts: { list: async () => [] },
+      secrets: {
+        list: async () => [...vault.keys()],
+        get: async (name: string) => vault.get(name) ?? null,
+        set: async (name: string, value: string) => void vault.set(name, value),
+      },
+      onChanged: async () => void (changes += 1),
+      fetchImpl: (async () => new Response('{}', { status: nylasStatus })) as unknown as typeof fetch,
+      webAppBootstrapSecret: secret,
+      sessions: new Map() as never,
+    });
+    return app;
+  }
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: DATABASE_URL });
+    await requireCuriaTestDatabase(pool);
+    repo = new MailboxesRepo(pool);
+  });
+  afterAll(async () => {
+    try {
+      await pool.query('DELETE FROM mailboxes');
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'mbx-route-%'`);
+    } finally {
+      await pool.end();
+    }
+  });
+  beforeEach(async () => {
+    await pool.query('DELETE FROM mailboxes');
+    await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'mbx-route-%'`);
+    const { rows } = await pool.query<{ id: string }>(`INSERT INTO venture_nodes (name) VALUES ('mbx-route-a') RETURNING id`);
+    project = rows[0]!.id; // INSERT ... RETURNING
+    vault = new Map([['nylas_api_key', 'k']]);
+    nylasStatus = 200;
+    changes = 0;
+  });
+
+  const connect = (app: Awaited<ReturnType<typeof build>>, address = 'me@example.com') =>
+    app.inject({ method: 'POST', url: '/api/ventures/mailboxes', headers, payload: { address, grantId: 'grant-xyz', projectId: project } });
+
+  it('refuses anyone without the owner’s secret', async () => {
+    const app = await build();
+    const res = await app.inject({ method: 'GET', url: `/api/ventures/nodes/${project}/mailboxes` });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('connects a mailbox, links it, and never sends the grant or its key name back', async () => {
+    const app = await build();
+    expect((await connect(app)).statusCode).toBe(201);
+    expect(vault.get(`mailbox.${mailboxNameFor('me@example.com')}.nylas_grant_id`)).toBe('grant-xyz');
+    const res = await app.inject({ method: 'GET', url: `/api/ventures/nodes/${project}/mailboxes`, headers });
+    expect(res.json().links).toMatchObject([{ sendMode: 'draft_only', inboundHandling: 'triage' }]);
+    expect(res.json().mailboxes).toMatchObject([{ address: 'me@example.com', ownerKind: 'principal', canSend: false, connected: true }]);
+    expect(res.body).not.toContain('grant-xyz');
+    expect(res.body).not.toContain('nylas_grant_id');
+    expect(changes).toBe(1);
+  });
+
+  it('saves nothing when Nylas refuses the grant', async () => {
+    const app = await build();
+    nylasStatus = 404;
+    expect((await connect(app)).statusCode).toBe(400);
+    expect(await repo.list()).toEqual([]);
+    expect([...vault.keys()]).toEqual(['nylas_api_key']);
+  });
+
+  it('refuses an address already registered, and leaves its grant alone', async () => {
+    const app = await build();
+    await connect(app);
+    expect((await connect(app, 'ME@example.com')).statusCode).toBe(409);
+    expect(await repo.list()).toHaveLength(1);
+  });
+
+  it('undoes the mailbox when the project does not exist', async () => {
+    const app = await build();
+    const res = await app.inject({ method: 'POST', url: '/api/ventures/mailboxes', headers, payload: { address: 'x@example.com', grantId: 'g', projectId: '00000000-0000-0000-0000-000000000000' } });
+    expect(res.statusCode).toBe(404);
+    expect(await repo.list()).toEqual([]);
+  });
+
+  it('changes one setting at a time, with the rule’s words on a refusal', async () => {
+    const app = await build();
+    const mailboxId = (await connect(app)).json().mailboxId as string;
+    const url = `/api/ventures/nodes/${project}/mailboxes/${mailboxId}`;
+    const refused = await app.inject({ method: 'PATCH', url, headers, payload: { sendMode: 'auto' } });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error).toContain('cannot send');
+    expect((await app.inject({ method: 'PATCH', url, headers, payload: { isDefault: true } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PATCH', url, headers, payload: { sendMode: 'ask', isDefault: false } })).statusCode).toBe(400);
+    expect((await repo.linksForProject(project))[0]).toMatchObject({ isDefault: true, sendMode: 'draft_only' });
+    expect((await app.inject({ method: 'DELETE', url, headers })).statusCode).toBe(200);
+    expect(await repo.linksForProject(project)).toEqual([]);
+  });
+});
+

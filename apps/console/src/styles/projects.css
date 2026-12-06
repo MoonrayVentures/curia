@@ -117,6 +117,11 @@ a.ven-node-name:focus-visible { outline: 2px solid var(--app-primary); outline-o
 .ven-inline .bud-input { min-width: 220px; }
 .ven-file-kind { width: auto; padding: 2px 6px; font-size: 12px; }
 
+/* A project's Email tab */
+.ven-mail-add .bud-input { width: auto; }
+.ven-masked { -webkit-text-security: disc; }
+.ven-form-note { grid-column: 1 / -1; margin: 0; }
+
 /* A business's pro forma (ProFormaPage) */
 .pf-form { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .pf-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 10px; margin: 0; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 8px; }

@@ -224,6 +224,15 @@ Each phase leaves the system working. Behavior-suite runs only for touched cases
   `PHONE_INBOX_ACCOUNT_IDS`, so a fourth registry mailbox is triaged and labelled but its review cards cannot be acted
   on from the phone. That is the next step (replace the constant with a registry lookup).
 
+## Project Email tab (built)
+
+- `/api/ventures/nodes/:id/mailboxes` (list, link, change one setting, unlink) and `POST /api/ventures/mailboxes`
+  (connect one of the owner's mailboxes by Nylas grant ID, checked with one read before saving). Owner session only.
+- The list call re-runs the seeding, so an account added in Settings appears without a restart.
+- A change restarts triage, so a newly connected mailbox is labelled from then on.
+- Draft permission on a newly connected grant is assumed, not checked (checking would create a draft).
+- Routing, rules, drafting and sending still do not read these settings, and the page says so.
+
 ## Open items
 
 - Confirm in the vault whether `phone_inbox_grant_personal` and `ceo_nylas_grant_id` are the same Gmail account
