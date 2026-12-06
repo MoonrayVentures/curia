@@ -24,10 +24,10 @@ describeIf('projects: the issues list', () => {
   let taskRepo: TaskRepo;
 
   const wipe = async () => {
-    await pool.query(`DELETE FROM tasks WHERE title LIKE 'N-%'`);
-    await pool.query(`DELETE FROM tasks WHERE id IN (SELECT l.task_id FROM venture_task_links l JOIN venture_nodes n ON n.id = l.node_id WHERE n.name LIKE 'N-%')`);
+    await pool.query(`DELETE FROM tasks WHERE title LIKE 'IS-%'`);
+    await pool.query(`DELETE FROM tasks WHERE id IN (SELECT l.task_id FROM venture_task_links l JOIN venture_nodes n ON n.id = l.node_id WHERE n.name LIKE 'IS-%')`);
     for (let pass = 0; pass < 5; pass += 1) {
-      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'N-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'IS-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
     }
   };
   beforeAll(async () => {
@@ -41,7 +41,7 @@ describeIf('projects: the issues list', () => {
   beforeEach(wipe);
   afterAll(async () => { await wipe(); await pool.end(); });
 
-  const biz = (name: string, extra: Record<string, unknown> = {}) => nodes.create({ name: `N-${name}`, ...extra });
+  const biz = (name: string, extra: Record<string, unknown> = {}) => nodes.create({ name: `IS-${name}`, ...extra });
   const issue = (nodeId: string, t: string, extra: Record<string, unknown> = {}) => issues.create(nodeId, { title: t, ...extra });
   const titles = async (nodeId: string) => (await issues.list(nodeId)).map(i => `${i.horizon === 'short_term' ? 'S' : 'L'}:${i.title}`);
 
@@ -143,7 +143,7 @@ describeIf('projects: the issues list', () => {
       await expect(traction.createTask({ issueId: solved.id }, { title: 'x', owner: 'owner' })).rejects.toMatchObject({ kind: 'conflict' });
       await expect(traction.createTask({ issueId: '11111111-1111-4111-8111-111111111111' }, { title: 'x', owner: 'owner' })).rejects.toMatchObject({ kind: 'not_found' });
       const open = await issue(a.id, 'Open');
-      const todo = await traction.createTask({ todoNodeId: b.id }, { title: 'N-elsewhere', owner: 'owner' });
+      const todo = await traction.createTask({ todoNodeId: b.id }, { title: 'IS-elsewhere', owner: 'owner' });
       await expect(pool.query('UPDATE venture_task_links SET issue_id = $2 WHERE task_id = $1', [todo.taskId, open.id])).rejects.toMatchObject({ code: '23503' });
     });
   });

@@ -23,10 +23,10 @@ describeIf('projects: goals, rocks, tasks and to-dos', () => {
 
   const wipe = async () => {
     // The tasks go first (their links go with them); then the businesses, leaves before parents.
-    await pool.query(`DELETE FROM tasks WHERE title LIKE 'N-%'`);
-    await pool.query(`DELETE FROM tasks WHERE id IN (SELECT l.task_id FROM venture_task_links l JOIN venture_nodes n ON n.id = l.node_id WHERE n.name LIKE 'N-%')`);
+    await pool.query(`DELETE FROM tasks WHERE title LIKE 'TR-%'`);
+    await pool.query(`DELETE FROM tasks WHERE id IN (SELECT l.task_id FROM venture_task_links l JOIN venture_nodes n ON n.id = l.node_id WHERE n.name LIKE 'TR-%')`);
     for (let pass = 0; pass < 5; pass += 1) {
-      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'N-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'TR-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
     }
   };
   beforeAll(async () => {
@@ -40,7 +40,7 @@ describeIf('projects: goals, rocks, tasks and to-dos', () => {
   beforeEach(wipe);
   afterAll(async () => { await wipe(); await pool.end(); });
 
-  const biz = (name: string, extra: Record<string, unknown> = {}) => nodes.create({ name: `N-${name}`, ...extra });
+  const biz = (name: string, extra: Record<string, unknown> = {}) => nodes.create({ name: `TR-${name}`, ...extra });
   const goal = (nodeId: string, t = 'Grow') => traction.createGoal(nodeId, { title: t, owner: 'owner', targetDate: '2031-12-31' });
   const rock = (nodeId: string, t = 'Launch', extra: Record<string, unknown> = {}) => traction.createRock(nodeId, { title: t, owner: 'owner', quarterStart: Q, ...extra });
   const jobsFor = async (taskId: string) => (await pool.query('SELECT 1 FROM scheduled_jobs WHERE task_id = $1', [taskId])).rowCount;
@@ -268,7 +268,7 @@ describeIf('projects: goals, rocks, tasks and to-dos', () => {
       await rock(lab.id, 'Hire a chemist');
       await nodes.archive(lab.id);
       const view = await traction.traction(company.id, Q, true);
-      expect(view.below.map(b => [b.nodeName, b.rock.title])).toEqual([['N-Shop', 'Open the shop']]);
+      expect(view.below.map(b => [b.nodeName, b.rock.title])).toEqual([['TR-Shop', 'Open the shop']]);
       expect((await traction.traction(company.id, Q)).below).toEqual([]);
     });
   });
@@ -278,7 +278,7 @@ describeIf('projects: goals, rocks, tasks and to-dos', () => {
       const a = await biz('A');
       const b = await biz('B');
       const r = await rock(a.id);
-      const ordinary = await taskRepo.createTask({ agentId: 'coordinator', title: 'N-ordinary task' });
+      const ordinary = await taskRepo.createTask({ agentId: 'coordinator', title: 'TR-ordinary task' });
       await expect(pool.query(`INSERT INTO venture_task_links (task_id, node_id, kind, rock_id) VALUES ($1, $2, 'rock_task', $3)`, [ordinary.id, a.id, r.id]))
         .rejects.toMatchObject({ constraint: 'venture_task_links_manual_only' });
       await pool.query('DELETE FROM tasks WHERE id = $1', [ordinary.id]);

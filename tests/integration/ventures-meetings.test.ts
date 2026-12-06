@@ -28,9 +28,9 @@ describeIf('projects: the weekly meeting', () => {
   let meetings: MeetingStore;
 
   const wipe = async () => {
-    await pool.query(`DELETE FROM tasks WHERE id IN (SELECT l.task_id FROM venture_task_links l JOIN venture_nodes n ON n.id = l.node_id WHERE n.name LIKE 'N-%')`);
+    await pool.query(`DELETE FROM tasks WHERE id IN (SELECT l.task_id FROM venture_task_links l JOIN venture_nodes n ON n.id = l.node_id WHERE n.name LIKE 'MG-%')`);
     for (let pass = 0; pass < 5; pass += 1) {
-      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'N-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'MG-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
     }
   };
   beforeAll(async () => {
@@ -46,7 +46,7 @@ describeIf('projects: the weekly meeting', () => {
   beforeEach(wipe);
   afterAll(async () => { await wipe(); await pool.end(); });
 
-  const biz = (name: string) => nodes.create({ name: `N-${name}` });
+  const biz = (name: string) => nodes.create({ name: `MG-${name}` });
   const today = () => new Date().toISOString().slice(0, 10);
 
   it('starts held today, one at a time, and lists the open meeting apart from the closed ones', async () => {
@@ -94,10 +94,10 @@ describeIf('projects: the weekly meeting', () => {
 
     const m = await meetings.start(b.id);
     const today1 = today();
-    const doneTodo = await traction.createTask({ todoNodeId: b.id }, { title: 'N-Call the bank', owner: 'owner', dueOn: today1 });
-    await traction.createTask({ todoNodeId: b.id }, { title: 'N-Pay the invoice', owner: 'owner', dueOn: today1 });
-    const away = await traction.createTask({ todoNodeId: b.id }, { title: 'N-Dropped', owner: 'owner', dueOn: today1 });
-    await traction.createTask({ todoNodeId: b.id }, { title: 'N-Next month', owner: 'owner', dueOn: '2099-01-01' });
+    const doneTodo = await traction.createTask({ todoNodeId: b.id }, { title: 'MG-Call the bank', owner: 'owner', dueOn: today1 });
+    await traction.createTask({ todoNodeId: b.id }, { title: 'MG-Pay the invoice', owner: 'owner', dueOn: today1 });
+    const away = await traction.createTask({ todoNodeId: b.id }, { title: 'MG-Dropped', owner: 'owner', dueOn: today1 });
+    await traction.createTask({ todoNodeId: b.id }, { title: 'MG-Next month', owner: 'owner', dueOn: '2099-01-01' });
     await traction.updateTask(doneTodo.taskId, { status: 'done' });
     await traction.updateTask(away.taskId, { status: 'cancelled' });
     const solved = await issues.create(b.id, { title: 'Late deliveries' });

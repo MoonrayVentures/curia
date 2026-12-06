@@ -64,6 +64,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Fixed
 
+- **Project tests** — each file uses its own names, ending random CI failures.
 - **Projects chat** — shows businesses by name; the page note with the business id is hidden.
 - **Pro forma from chat** — the Project Manager builds one from figures agreed in chat, no spreadsheet needed.
 - **Project proposals** — a refused proposal now says which change failed, so the agent can correct it.
