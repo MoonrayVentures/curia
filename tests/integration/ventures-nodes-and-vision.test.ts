@@ -19,7 +19,7 @@ describeIf('projects: businesses and visions', () => {
   const wipe = async () => {
     // A parent cannot go while something is under it, so remove the leaves first, level by level.
     for (let pass = 0; pass < MAX_DEPTH + 1; pass += 1) {
-      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'N-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'NV-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
     }
   };
   beforeAll(async () => {
@@ -31,21 +31,21 @@ describeIf('projects: businesses and visions', () => {
   beforeEach(wipe);
   afterAll(async () => { await wipe(); await pool.end(); });
 
-  const mine = async () => (await nodes.list(true)).filter(n => n.name.startsWith('N-'));
-  const make = (name: string, parentId?: string) => nodes.create({ name: `N-${name}`, ...(parentId ? { parentId } : {}) });
+  const mine = async () => (await nodes.list(true)).filter(n => n.name.startsWith('NV-'));
+  const make = (name: string, parentId?: string) => nodes.create({ name: `NV-${name}`, ...(parentId ? { parentId } : {}) });
   const draft = (purpose: string) => ({ ...emptyVision(), coreFocus: { purpose, niche: '' } });
 
   describe('the tree', () => {
     it('nests businesses, and keeps siblings in the order they were made', async () => {
-      const company = await nodes.create({ name: 'N-Holdings', kind: 'company', timezone: 'America/Toronto', fiscalYearStartMonth: 4 });
+      const company = await nodes.create({ name: 'NV-Holdings', kind: 'company', timezone: 'America/Toronto', fiscalYearStartMonth: 4 });
       const a = await make('Alpha', company.id);
       const b = await make('Beta', company.id);
       expect(company).toMatchObject({ parentId: null, kind: 'company', timezone: 'America/Toronto', fiscalYearStartMonth: 4, archivedAt: null, visionVersion: null, hasDraft: false });
       expect([a.position, b.position]).toEqual([0, 1]);
       // The list is flat, in position order; the console builds the tree from the parent ids.
       const listed = await mine();
-      expect(Object.fromEntries(listed.map(n => [n.name, n.parentId]))).toEqual({ 'N-Holdings': null, 'N-Alpha': company.id, 'N-Beta': company.id });
-      expect(listed.filter(n => n.parentId === company.id).map(n => n.name)).toEqual(['N-Alpha', 'N-Beta']);
+      expect(Object.fromEntries(listed.map(n => [n.name, n.parentId]))).toEqual({ 'NV-Holdings': null, 'NV-Alpha': company.id, 'NV-Beta': company.id });
+      expect(listed.filter(n => n.parentId === company.id).map(n => n.name)).toEqual(['NV-Alpha', 'NV-Beta']);
     });
 
     it('refuses a name already taken among live siblings, in any case, and frees it on archive', async () => {
@@ -61,12 +61,12 @@ describeIf('projects: businesses and visions', () => {
 
     it('refuses a name that is blank, too long, or a bad kind, zone or month', async () => {
       await expect(nodes.create({ name: '   ' })).rejects.toThrow('Give the business a name');
-      await expect(nodes.create({ name: 'N-' + 'x'.repeat(200) })).rejects.toThrow('120 characters');
-      await expect(nodes.create({ name: 'N-K', kind: 'division' })).rejects.toThrow('kind must be');
-      await expect(nodes.create({ name: 'N-Z', timezone: 'Mars/Olympus' })).rejects.toThrow('timezone');
-      await expect(nodes.create({ name: 'N-M', fiscalYearStartMonth: 13 })).rejects.toThrow('1 to 12');
-      await expect(nodes.create({ name: 'N-P', parentId: 'nope' })).rejects.toThrow('not a business id');
-      await expect(nodes.create({ name: 'N-P', parentId: '11111111-1111-4111-8111-111111111111' })).rejects.toMatchObject({ kind: 'not_found' });
+      await expect(nodes.create({ name: 'NV-' + 'x'.repeat(200) })).rejects.toThrow('120 characters');
+      await expect(nodes.create({ name: 'NV-K', kind: 'division' })).rejects.toThrow('kind must be');
+      await expect(nodes.create({ name: 'NV-Z', timezone: 'Mars/Olympus' })).rejects.toThrow('timezone');
+      await expect(nodes.create({ name: 'NV-M', fiscalYearStartMonth: 13 })).rejects.toThrow('1 to 12');
+      await expect(nodes.create({ name: 'NV-P', parentId: 'nope' })).rejects.toThrow('not a business id');
+      await expect(nodes.create({ name: 'NV-P', parentId: '11111111-1111-4111-8111-111111111111' })).rejects.toMatchObject({ kind: 'not_found' });
     });
 
     it('allows MAX_DEPTH levels and no more, also when moving a whole branch', async () => {
@@ -92,17 +92,17 @@ describeIf('projects: businesses and visions', () => {
       const results = await Promise.allSettled([nodes.update(x.id, { parentId: y.id }), nodes.update(y.id, { parentId: x.id })]);
       expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
       const after = Object.fromEntries((await mine()).map(n => [n.name, n.parentId]));
-      expect(after['N-X'] === y.id && after['N-Y'] === x.id).toBe(false);
+      expect(after['NV-X'] === y.id && after['NV-Y'] === x.id).toBe(false);
     });
 
     it('moves a business to the top level, renames it, and changes only what was sent', async () => {
       const root = await make('Root');
       const child = await make('Child', root.id);
-      const moved = await nodes.update(child.id, { parentId: null, name: 'N-Renamed' });
-      expect(moved).toMatchObject({ parentId: null, name: 'N-Renamed', kind: 'business' });
-      expect(await nodes.update(child.id, { fiscalYearStartMonth: 7 })).toMatchObject({ name: 'N-Renamed', fiscalYearStartMonth: 7 });
+      const moved = await nodes.update(child.id, { parentId: null, name: 'NV-Renamed' });
+      expect(moved).toMatchObject({ parentId: null, name: 'NV-Renamed', kind: 'business' });
+      expect(await nodes.update(child.id, { fiscalYearStartMonth: 7 })).toMatchObject({ name: 'NV-Renamed', fiscalYearStartMonth: 7 });
       await expect(nodes.update(child.id, { name: '' })).rejects.toThrow('Give the business a name');
-      await expect(nodes.update('11111111-1111-4111-8111-111111111111', { name: 'N-Nope' })).rejects.toMatchObject({ kind: 'not_found' });
+      await expect(nodes.update('11111111-1111-4111-8111-111111111111', { name: 'NV-Nope' })).rejects.toMatchObject({ kind: 'not_found' });
     });
 
     it('archives only a business with no live ones under it, hides it, and restores it', async () => {
