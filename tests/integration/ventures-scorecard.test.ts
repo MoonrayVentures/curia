@@ -21,7 +21,7 @@ describeIf('projects: the weekly scorecard', () => {
 
   const wipe = async () => {
     for (let pass = 0; pass < 5; pass += 1) {
-      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'N-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'SC-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
     }
   };
   beforeAll(async () => {
@@ -34,7 +34,7 @@ describeIf('projects: the weekly scorecard', () => {
   beforeEach(wipe);
   afterAll(async () => { await wipe(); await pool.end(); });
 
-  const biz = (name: string, extra: Record<string, unknown> = {}) => nodes.create({ name: `N-${name}`, ...extra });
+  const biz = (name: string, extra: Record<string, unknown> = {}) => nodes.create({ name: `SC-${name}`, ...extra });
   const sales = (nodeId: string, extra: Record<string, unknown> = {}) => card.createMeasurable(nodeId, { name: 'Sales', unit: 'currency', currency: 'cad', owner: 'owner', target: 1000, ...extra });
   const week = (back = 0) => shiftWeeks(now, -back);
   const row = async (nodeId: string, name: string) => (await card.scorecard(nodeId)).rows.find(r => r.name === name)!;
@@ -153,7 +153,7 @@ describeIf('projects: the weekly scorecard', () => {
       expect(cell).toEqual({ value: 1500, entered: false, reported: { have: 2, total: 2 }, onTrack: false });
       await card.setValue(labSales.id, week(0), 1600.5);
       expect((await row(company.id, 'Group sales')).cells[week(0)]).toMatchObject({ value: 3100.5, onTrack: true });
-      expect((await row(company.id, 'Group sales')).members.map(m => [m.nodeName, m.name])).toEqual([['N-Lab', 'Sales'], ['N-Shop', 'Sales']]);
+      expect((await row(company.id, 'Group sales')).members.map(m => [m.nodeName, m.name])).toEqual([['SC-Lab', 'Sales'], ['SC-Shop', 'Sales']]);
       expect(shop.id).not.toBe(lab.id);
     });
 
@@ -161,9 +161,9 @@ describeIf('projects: the weekly scorecard', () => {
       const { company, shopSales } = await family();
       const other = await biz('Elsewhere');
       await sales(other.id);
-      await card.createMeasurable((await nodes.list()).find(n => n.name === 'N-Shop')!.id, { name: 'Margin', unit: 'percent', owner: 'owner' });
+      await card.createMeasurable((await nodes.list()).find(n => n.name === 'SC-Shop')!.id, { name: 'Margin', unit: 'percent', owner: 'owner' });
       const view = await card.scorecard(company.id);
-      expect(view.candidates.map(c => `${c.nodeName}:${c.name}`)).toEqual(['N-Lab:Sales', 'N-Shop:Sales']);
+      expect(view.candidates.map(c => `${c.nodeName}:${c.name}`)).toEqual(['SC-Lab:Sales', 'SC-Shop:Sales']);
       expect(view.candidates.map(c => c.id)).toContain(shopSales.id);
     });
 

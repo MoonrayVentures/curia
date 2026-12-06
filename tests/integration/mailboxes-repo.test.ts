@@ -6,6 +6,7 @@ import pg from 'pg';
 import { MailboxesRepo, MailboxError } from '../../src/mailboxes/mailboxes-repo.js';
 import { seedMailboxes } from '../../src/mailboxes/seed.js';
 import { createSilentLogger } from '../../src/logger.js';
+import { requireCuriaTestDatabase } from './require-test-db.js';
 
 const { Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -24,6 +25,7 @@ describeIf('MailboxesRepo (integration)', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: DATABASE_URL });
+    await requireCuriaTestDatabase(pool);
     await pool.query('SELECT 1 FROM mailboxes LIMIT 0'); // fails loudly if migration 166 is not applied
     repo = new MailboxesRepo(pool);
   });
@@ -202,6 +204,7 @@ describeIf('seedMailboxes (integration)', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: DATABASE_URL });
+    await requireCuriaTestDatabase(pool);
     await pool.query('SELECT 1 FROM mailboxes LIMIT 0');
     repo = new MailboxesRepo(pool);
   });

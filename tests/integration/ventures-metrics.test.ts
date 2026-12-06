@@ -51,7 +51,7 @@ describeIf('projects: data sources', () => {
 
   const wipe = async () => {
     for (let pass = 0; pass < 5; pass += 1) {
-      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'N-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
+      await pool.query(`DELETE FROM venture_nodes WHERE name LIKE 'MT-%' AND id NOT IN (SELECT parent_id FROM venture_nodes WHERE parent_id IS NOT NULL)`);
     }
     await pool.query('DELETE FROM venture_metric_sources');
   };
@@ -68,12 +68,12 @@ describeIf('projects: data sources', () => {
     seen = [];
     hold = null;
     say = () => 100;
-    now = (await card.scorecard((await nodes.create({ name: 'N-Clock' })).id)).currentWeek;
+    now = (await card.scorecard((await nodes.create({ name: 'MT-Clock' })).id)).currentWeek;
   });
   afterAll(async () => { await wipe(); await pool.end(); });
 
   const runner = () => new MetricRunner({ store: metrics, connectors: new Map([['quickbooks', fake]]), logger, timezone: 'UTC' });
-  const biz = (name: string) => nodes.create({ name: `N-${name}` });
+  const biz = (name: string) => nodes.create({ name: `MT-${name}` });
   const week = (back = 0) => shiftWeeks(now, -back);
   const setup = async (name = 'Shop') => {
     const b = await biz(name);
@@ -239,7 +239,7 @@ describeIf('projects: data sources', () => {
   describe('roll-ups', () => {
     it('add up pulled and typed numbers together, and count a week still open for nothing', async () => {
       const parent = await biz('Parent');
-      const kid = await nodes.create({ name: 'N-Kid', parentId: parent.id });
+      const kid = await nodes.create({ name: 'MT-Kid', parentId: parent.id });
       const source = await metrics.createSource({ kind: 'quickbooks' });
       const pulled = await card.createMeasurable(kid.id, { name: 'Revenue', unit: 'currency', currency: 'CAD', owner: 'owner', source: { sourceId: source.id, measureKey: 'revenue' } });
       const typed = await card.createMeasurable(kid.id, { name: 'Other', unit: 'currency', currency: 'CAD', owner: 'owner' });
