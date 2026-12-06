@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { booksBatchRoutes } from '../../../../../src/channels/http/routes/books-batches.js';
+import { booksBatchRoutes, type BooksBatchRouteOptions } from '../../../../../src/channels/http/routes/books-batches.js';
+import type { QboLists } from '../../../../../src/expenses/qbo-lists.js';
 import { BatchError, type BatchStore } from '../../../../../src/books/batch-store.js';
 import type { BooksToken } from '../../../../../src/quickbooks/books-token.js';
 import { createSilentLogger } from '../../../../../src/logger.js';
@@ -11,6 +12,10 @@ const auth = { authorization: `Bearer ${TOKEN}` };
 const session = { cookie: 'curia_session=sess' };
 const ID = 'abcdef0123456789';
 const row = (id: string) => ({ id, amount: '-5.00', date: '2026-11-02', description: 'COFFEE' });
+const qboLists = (lists: Partial<QboLists>) => ({ lists: async () => ({
+  connected: true, message: null, locations: [], classes: [], expenseAccounts: [], taxCodes: [], vendors: [], paymentAccounts: [], ...lists,
+}) });
+const LISTS = qboLists({ expenseAccounts: [{ id: '1', name: 'Office Expenses' }], paymentAccounts: [{ id: '2', name: 'RBC Chequing', card: false }] });
 
 function fakeStore(overrides: Partial<Record<keyof BatchStore, unknown>> = {}) {
   const calls: Array<[string, unknown[]]> = [];
@@ -23,6 +28,7 @@ function fakeStore(overrides: Partial<Record<keyof BatchStore, unknown>> = {}) {
     getBatch: rec('getBatch', { batch_id: ID, rows: [] }),
     editRow: rec('editRow', { id: 'r1' }),
     decide: rec('decide', 2),
+    sendUnreconciled: rec('sendUnreconciled', 1),
     ...overrides,
   } as unknown as BatchStore;
   return { store, calls };
@@ -32,7 +38,7 @@ describe('books batch routes', () => {
   let app: FastifyInstance;
   afterEach(async () => app?.close());
 
-  async function build(store: BatchStore, token: string | null = TOKEN) {
+  async function build(store: BatchStore, token: string | null = TOKEN, qboLists: BooksBatchRouteOptions['qboLists'] | null = LISTS) {
     app = Fastify();
     const sessions = new Map<string, number>([[hashToken('sess'), Date.now() + 60_000]]);
     app.addHook('onRequest', async req => {
@@ -40,7 +46,7 @@ describe('books batch routes', () => {
       (req as unknown as { cookies: Record<string, string> }).cookies = m ? { curia_session: m[1]! } : {};
     });
     const booksToken = { verify: async (p: string) => (token === null ? null : p === token) } as unknown as BooksToken;
-    await app.register(booksBatchRoutes, { logger: createSilentLogger(), batchStore: store, booksToken, webAppBootstrapSecret: 'boot', sessions });
+    await app.register(booksBatchRoutes, { logger: createSilentLogger(), batchStore: store, booksToken, webAppBootstrapSecret: 'boot', sessions, qboLists: qboLists ?? undefined });
   }
 
   describe('books token routes', () => {
@@ -113,6 +119,7 @@ describe('books batch routes', () => {
         ['GET', `/api/books/batches/${ID}`, undefined],
         ['PATCH', `/api/books/batches/${ID}/rows/r1`, { edits: { category: 'A' } }],
         ['POST', `/api/books/batches/${ID}/decide`, { row_ids: ['r1'], decision: 'approved' }],
+        ['POST', `/api/books/batches/${ID}/send-unreconciled`, { row_ids: ['r1'] }],
       ] as const;
       for (const [method, url, payload] of cases) {
         expect((await app.inject({ method, url, payload })).statusCode, `${method} ${url}`).toBe(401);
@@ -154,6 +161,45 @@ describe('books batch routes', () => {
       expect(dec.json().error).toContain('choose a category');
       const edit = await app.inject({ method: 'PATCH', url: `/api/books/batches/${ID}/rows/r1`, headers: session, payload: { edits: { category: 'A' } } });
       expect(edit.statusCode).toBe(409);
+    });
+
+    describe('send-unreconciled (ADR-101)', () => {
+      const send = (payload: unknown) =>
+        app.inject({ method: 'POST', url: `/api/books/batches/${ID}/send-unreconciled`, headers: session, payload: payload as Record<string, unknown> });
+
+      it('checks the rows against QuickBooks\' live accounts, bank and card accounts included', async () => {
+        const { store, calls } = fakeStore();
+        await build(store);
+        const res = await send({ row_ids: ['r1'] });
+        expect(res.json()).toEqual({ ok: true, updated: 1 });
+        const [name, args] = calls[0]!;
+        expect(name).toBe('sendUnreconciled');
+        expect(args.slice(0, 2)).toEqual([ID, ['r1']]);
+        expect([...(args[2] as Set<string>)].sort()).toEqual(['Office Expenses', 'RBC Chequing']);
+      });
+
+      it('sends nothing when QuickBooks cannot be read, or is not wired', async () => {
+        const { store, calls } = fakeStore();
+        await build(store, TOKEN, qboLists({ connected: false, message: 'Reconnect QuickBooks in Settings.' }));
+        const res = await send({ row_ids: ['r1'] });
+        expect(res.statusCode).toBe(409);
+        expect(res.json().error).toContain('Reconnect QuickBooks');
+        await app.close();
+        await build(store, TOKEN, null);
+        expect((await send({ row_ids: ['r1'] })).statusCode).toBe(409);
+        expect(calls).toHaveLength(0);
+      });
+
+      it('validates the request and shows the store\'s reason', async () => {
+        const { store, calls } = fakeStore({ sendUnreconciled: async () => { throw new BatchError('Row r1 is already in QuickBooks: sending it would book it twice'); } });
+        await build(store);
+        expect((await send({ row_ids: 'r1' })).statusCode).toBe(400);
+        expect((await send({})).statusCode).toBe(400);
+        expect(calls).toHaveLength(0);
+        const res = await send({ row_ids: ['r1'] });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error).toContain('book it twice');
+      });
     });
   });
 });

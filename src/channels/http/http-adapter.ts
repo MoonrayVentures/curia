@@ -957,15 +957,16 @@ export class HttpAdapter implements Channel {
         webAppBootstrapSecret,
         sessions,
       });
+      const expenseLists = new ExpenseQboLists(qbo, logger);
       await this.app.register(booksBatchRoutes, {
         logger,
         batchStore: new BatchStore(pool),
         booksToken: new BooksToken(this.config.secretsService),
         webAppBootstrapSecret,
         sessions,
+        qboLists: expenseLists,
       });
       const expenses = new ExpenseStore(pool, this.config.timezone ?? 'UTC');
-      const expenseLists = new ExpenseQboLists(qbo, logger);
       // The scorecard's QuickBooks source reads reports through this same connection (ADR-092).
       if (this.metricStore) {
         const connectors = new Map<SourceKind, MetricConnector>([['quickbooks', new QuickBooksConnector(qbo, expenseLists, logger)]]);

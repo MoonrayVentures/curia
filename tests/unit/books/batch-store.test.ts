@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyEdits, approvalBlocker, BatchError, validateEdits, validatePush, toReviewCard } from '../../../src/books/batch-store.js';
+import { applyEdits, approvalBlocker, BatchError, unreconciledBlocker, validateEdits, validatePush, toReviewCard } from '../../../src/books/batch-store.js';
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, amount: '-12.00', date: '2026-11-02', description: 'COFFEE', ...extra });
 
@@ -80,6 +80,34 @@ describe('approvalBlocker', () => {
     expect(approvalBlocker({ id: 'r1', flags: [] })).toBeNull();
     expect(approvalBlocker({ id: 'r1' })).toBeNull();
     expect(approvalBlocker({ id: 'r1', flags: 'not a list' })).toBeNull();
+  });
+});
+
+describe('unreconciledBlocker (ADR-101)', () => {
+  const accounts = new Set(['Office Expenses', 'Meals and Entertainment:Client meals']);
+  const flagged = (extra: Record<string, unknown> = {}) =>
+    ({ id: 'r1', category: 'Office Expenses', flags: [{ kind: 'amount_differs' }], ...extra });
+
+  it('lets a flagged row through with an account QuickBooks has, by its full name', () => {
+    expect(unreconciledBlocker(flagged(), accounts)).toBeNull();
+    expect(unreconciledBlocker(flagged({ category: 'Meals and Entertainment:Client meals', flags: [{ kind: 'needs_category' }] }), accounts)).toBeNull();
+  });
+
+  it('sends a row with nothing open back to an ordinary approval', () => {
+    expect(unreconciledBlocker(flagged({ flags: [] }), accounts)).toMatch(/approve it instead/);
+    expect(unreconciledBlocker(flagged({ flags: [{ kind: 'large_amount' }] }), accounts)).toMatch(/approve it instead/);
+  });
+
+  it('refuses a row already matched to an entry in QuickBooks', () => {
+    for (const qbo_status of ['already booked', 'TIMING']) {
+      expect(unreconciledBlocker(flagged({ qbo_status }), accounts)).toMatch(/book it twice/);
+    }
+  });
+
+  it('needs an account, and one that is in QuickBooks', () => {
+    expect(unreconciledBlocker(flagged({ category: '  ' }), accounts)).toMatch(/needs a QuickBooks account/);
+    expect(unreconciledBlocker(flagged({ category: 'Ofice Expenses' }), accounts)).toMatch(/not an account in QuickBooks/);
+    expect(unreconciledBlocker(flagged({ category: 'Client meals' }), accounts)).toMatch(/not an account in QuickBooks/);
   });
 });
 
