@@ -14,7 +14,8 @@ export type MailboxOwnerKind = 'principal' | 'agent';
 export interface MailboxRow {
   id: string;
   name: string;
-  address: string;
+  /** Null until known. */
+  address: string | null;
   provider: string;
   ownerKind: MailboxOwnerKind;
   grantSecretKey: string;
@@ -51,7 +52,7 @@ export class MailboxError extends Error {
 
 export interface CreateMailboxInput {
   name: string;
-  address: string;
+  address?: string | null;
   ownerKind: MailboxOwnerKind;
   grantSecretKey: string;
   provider?: string;
@@ -67,7 +68,7 @@ export type UpdateMailboxInput = Partial<Pick<MailboxRow, 'address' | 'grantSecr
 interface DbMailbox {
   id: string;
   name: string;
-  address: string;
+  address: string | null;
   provider: string;
   owner_kind: MailboxOwnerKind;
   grant_secret_key: string;
@@ -115,6 +116,11 @@ function mapMailbox(r: DbMailbox): MailboxRow {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
+}
+
+/** How a mailbox is named in a message: its address when known, else its name. */
+function describe(mailbox: MailboxRow): string {
+  return mailbox.address ?? mailbox.name;
 }
 
 function isInboundHandling(value: unknown): value is InboundHandling {
@@ -180,7 +186,7 @@ export class MailboxesRepo {
          RETURNING ${MAILBOX_COLS}`,
         [
           input.name,
-          input.address.trim(),
+          input.address?.trim() || null,
           input.provider ?? 'nylas',
           input.ownerKind,
           input.grantSecretKey,
@@ -210,7 +216,7 @@ export class MailboxesRepo {
                 enabled = $8, updated_at = now()
           WHERE id = $1
           RETURNING ${MAILBOX_COLS}`,
-        [id, next.address.trim(), next.grantSecretKey, next.canRead, next.canTriage, next.canDraft, next.canSend, next.enabled],
+        [id, next.address?.trim() || null, next.grantSecretKey, next.canRead, next.canTriage, next.canDraft, next.canSend, next.enabled],
       );
       const row = rows[0];
       if (!row) throw new MailboxError('not_found', 'No such mailbox.');
@@ -278,12 +284,16 @@ export class MailboxesRepo {
     return rows.map(mapLink);
   }
 
-  /** Mailboxes worth triaging: enabled, triage allowed, and linked to at least one project that wants triage, not an answer. */
+  /**
+   * Mailboxes worth triaging: enabled and triage allowed. A mailbox no project claims is still triaged, its mail
+   * going to the unassigned bucket (ADR-101); one whose every project wants the coordinator to answer is not.
+   */
   async triageMailboxes(): Promise<MailboxRow[]> {
     const { rows } = await this.pool.query<DbMailbox>(
       `SELECT ${MAILBOX_COLS} FROM mailboxes m
         WHERE m.enabled AND m.can_triage
-          AND EXISTS (SELECT 1 FROM project_mailboxes l WHERE l.mailbox_id = m.id AND l.inbound_handling = 'triage')
+          AND (NOT EXISTS (SELECT 1 FROM project_mailboxes l WHERE l.mailbox_id = m.id)
+               OR EXISTS (SELECT 1 FROM project_mailboxes l WHERE l.mailbox_id = m.id AND l.inbound_handling = 'triage'))
         ORDER BY m.name ASC`,
     );
     return rows.map(mapMailbox);
@@ -419,19 +429,19 @@ export class MailboxesRepo {
     if (replyFromMailboxId === null || replyFromMailboxId === mailbox.id) return mailbox;
     const sender = await this.get(replyFromMailboxId);
     if (!sender) throw new MailboxError('not_found', 'No such reply-from mailbox.');
-    if (!sender.canSend) throw new MailboxError('invalid', `${sender.address} cannot send, so it cannot be the reply-from mailbox.`);
+    if (!sender.canSend) throw new MailboxError('invalid', `${describe(sender)} cannot send, so it cannot be the reply-from mailbox.`);
     return sender;
   }
 
   private checkLinkMode(sender: MailboxRow, sendMode: SendMode): void {
     if (sendMode !== 'draft_only' && !sender.canSend) {
-      throw new MailboxError('invalid', `${sender.address} cannot send, so a project can only draft from it.`);
+      throw new MailboxError('invalid', `${describe(sender)} cannot send, so a project can only draft from it.`);
     }
   }
 
   private checkInboundHandling(mailbox: MailboxRow, handling: InboundHandling): void {
     if (handling === 'conversational' && !mailbox.canSend) {
-      throw new MailboxError('invalid', `${mailbox.address} cannot send, so the coordinator cannot answer mail in it.`);
+      throw new MailboxError('invalid', `${describe(mailbox)} cannot send, so the coordinator cannot answer mail in it.`);
     }
   }
 }

@@ -210,6 +210,20 @@ Each phase leaves the system working. Behavior-suite runs only for touched cases
 - A separate EA mailbox is recommended (see the discussion in the session): Curia-owned `email_accounts` row for the
   EA identity, principal mailboxes stay read, triage and draft only.
 
+## Phase 1b notes (built)
+
+- `seedMailboxes` registers, at every boot and without changing existing rows: phone mailboxes that have a
+  `phone_inbox_grant_*` secret (principal, triage, no send), `email_accounts` rows (agent, can send, not triaged), and
+  `ceo_nylas_grant_id` as `ceo-inbox` (principal, drafts only, not triaged, because it may be the same Gmail as a phone
+  mailbox). Only secret names are listed; the one value read is a phone mailbox's address.
+- `startInboxTriage` takes its mailbox list from `triageMailboxes()` and falls back to the three phone mailboxes when the
+  registry is empty or unreadable. Source account ids are the mailbox names, so stored triage state keeps its keys.
+- A mailbox no project claims is still triaged (its mail will be the unassigned bucket); one whose every project is
+  `conversational` is not.
+- Not done: the `/phone/*` routes, the brief and the contacts import still validate accounts against
+  `PHONE_INBOX_ACCOUNT_IDS`, so a fourth registry mailbox is triaged and labelled but its review cards cannot be acted
+  on from the phone. That is the next step (replace the constant with a registry lookup).
+
 ## Open items
 
 - Confirm in the vault whether `phone_inbox_grant_personal` and `ceo_nylas_grant_id` are the same Gmail account

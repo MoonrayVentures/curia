@@ -11,7 +11,8 @@ CREATE TABLE mailboxes (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Logical name, same shape as email_accounts.name because it can be embedded in vault keys.
   name             text NOT NULL CHECK (name ~ '^[a-z0-9][a-z0-9_-]*$'),
-  address          text NOT NULL CHECK (char_length(address) BETWEEN 3 AND 320 AND address = btrim(address)),
+  -- NULL until known (a phone mailbox's address is optional today). Unique, case-insensitively, once set.
+  address          text CHECK (address IS NULL OR (char_length(address) BETWEEN 3 AND 320 AND address = btrim(address))),
   provider         text NOT NULL DEFAULT 'nylas',
   -- 'principal': the owner's own mailbox (Curia reads, triages and drafts, never sends).
   -- 'agent': a mailbox Curia owns (the EA identity), the only kind it can send from.

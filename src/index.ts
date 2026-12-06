@@ -103,6 +103,8 @@ import { PrincipalAcquaintanceCheck } from './contacts/principal-acquaintance.js
 import { NylasPrincipalMailbox } from './contacts/nylas-principal-mailbox.js';
 import { EmailAdapter } from './channels/email/email-adapter.js';
 import { EmailAccountsRepo } from './channels/email/email-accounts-repo.js';
+import { MailboxesRepo } from './mailboxes/mailboxes-repo.js';
+import { seedMailboxes } from './mailboxes/seed.js';
 import { resolveEmailAccounts } from './channels/email/resolve-email-accounts.js';
 import { SignalRpcClient } from './channels/signal/signal-rpc-client.js';
 import { SignalAdapter } from './channels/signal/signal-adapter.js';
@@ -3323,12 +3325,21 @@ async function main(): Promise<void> {
   const triageItems = new PgTriageStore(pool);
   const triagePreferences = new PgPreferenceStore(pool);
   const triageUnsubscribes = new PgUnsubscribeStore(pool);
+  // Mailbox registry (ADR-101): filled from the existing phone, EA and ceo-inbox grants. A failure leaves triage on the
+  // phone mailboxes it used before the registry existed.
+  const mailboxesRepo = new MailboxesRepo(pool);
+  try {
+    await seedMailboxes({ repo: mailboxesRepo, emailAccounts: emailAccountsRepo, secrets: secretsService, logger });
+  } catch (err) {
+    logger.error({ err }, 'mailboxes: could not seed the registry; triage uses the phone mailboxes');
+  }
   const inboxTriage = new InboxTriageController({
     bus,
     logger,
     secrets: secretsService,
     items: triageItems,
     progress: new PgTriageProgressStore(pool),
+    mailboxes: mailboxesRepo,
     preferences: triagePreferences,
     unsubscribeEnforcer: new UnsubscribeEnforcer({
       logger,

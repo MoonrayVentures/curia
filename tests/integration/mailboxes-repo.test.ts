@@ -1,8 +1,11 @@
 // Integration tests for MailboxesRepo — requires Postgres with migration 165 applied.
-// Skips gracefully when DATABASE_URL is unset.
+// Skips gracefully when DATABASE_URL is unset. The seeding tests live here too: files run in parallel and both clear the
+// same tables, so separate files would deadlock.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import pg from 'pg';
 import { MailboxesRepo, MailboxError } from '../../src/mailboxes/mailboxes-repo.js';
+import { seedMailboxes } from '../../src/mailboxes/seed.js';
+import { createSilentLogger } from '../../src/logger.js';
 
 const { Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -132,7 +135,7 @@ describeIf('MailboxesRepo (integration)', () => {
     await repo.link(projectA, mine.id);
     await expect(repo.setInboundHandling(projectA, mine.id, 'conversational')).rejects.toMatchObject({ code: 'invalid' });
     await repo.link(projectA, ea.id, { inboundHandling: 'conversational' });
-    expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['personal']);
+    expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['personal']); // the EA's answering mailbox is not triaged
     // Another project that wants triage on the same mailbox puts it back.
     await repo.link(projectB, ea.id);
     expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['ea', 'personal']);
@@ -154,13 +157,19 @@ describeIf('MailboxesRepo (integration)', () => {
     expect(links.filter((l) => l.isDefault).map((l) => l.projectId)).toEqual([projectB]);
   });
 
-  it('triages only enabled mailboxes that are linked to a project', async () => {
+  it('triages enabled mailboxes, including ones no project claims yet', async () => {
     const linked = await repo.create({ name: 'linked', address: 'l@example.com', ownerKind: 'principal', grantSecretKey: 'k' });
     await repo.create({ name: 'orphan', address: 'o@example.com', ownerKind: 'principal', grantSecretKey: 'k' });
-    const off = await repo.create({ name: 'off', address: 'x@example.com', ownerKind: 'principal', grantSecretKey: 'k', enabled: false });
+    await repo.create({ name: 'off', address: 'x@example.com', ownerKind: 'principal', grantSecretKey: 'k', enabled: false });
+    await repo.create({ name: 'quiet', address: 'q@example.com', ownerKind: 'principal', grantSecretKey: 'k', canTriage: false });
     await repo.link(projectA, linked.id);
-    await repo.link(projectA, off.id);
-    expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['linked']);
+    expect((await repo.triageMailboxes()).map((m) => m.name)).toEqual(['linked', 'orphan']);
+  });
+
+  it('allows mailboxes with no address yet', async () => {
+    const a = await repo.create({ name: 'one', ownerKind: 'principal', grantSecretKey: 'k1' });
+    const b = await repo.create({ name: 'two', address: null, ownerKind: 'principal', grantSecretKey: 'k2' });
+    expect([a.address, b.address]).toEqual([null, null]);
   });
 
   it('removes links when a mailbox or a project is deleted, and does not inherit from a parent', async () => {
@@ -175,5 +184,83 @@ describeIf('MailboxesRepo (integration)', () => {
   it('reports a link to a project that does not exist', async () => {
     const ea = await repo.create({ name: 'ea', address: 'ea@example.com', ownerKind: 'agent', grantSecretKey: 'k' });
     await expect(repo.link('00000000-0000-0000-0000-000000000000', ea.id)).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describeIf('seedMailboxes (integration)', () => {
+  let pool: pg.Pool;
+  let repo: MailboxesRepo;
+  const logger = createSilentLogger();
+
+  const accounts = (...rows: Array<{ name: string; selfEmail: string; enabled?: boolean }>) => ({
+    list: async () => rows.map((r) => ({ ...r, enabled: r.enabled ?? true, provider: 'nylas', createdAt: new Date(), createdBy: 't', updatedAt: new Date() })),
+  });
+  const vault = (values: Record<string, string>) => ({
+    list: async () => Object.keys(values),
+    get: async (name: string) => values[name] ?? null,
+  });
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: DATABASE_URL });
+    await pool.query('SELECT 1 FROM mailboxes LIMIT 0');
+    repo = new MailboxesRepo(pool);
+  });
+  afterAll(async () => {
+    try {
+      await pool.query('DELETE FROM mailboxes');
+    } finally {
+      await pool.end();
+    }
+  });
+  beforeEach(async () => {
+    await pool.query('DELETE FROM mailboxes');
+  });
+
+  it('registers phone mailboxes that have a grant, the EA accounts, and the ceo-inbox grant', async () => {
+    const result = await seedMailboxes({
+      repo,
+      logger,
+      emailAccounts: accounts({ name: 'curia', selfEmail: 'ea@example.com' }),
+      secrets: vault({
+        phone_inbox_grant_personal: 'secret-grant-1',
+        phone_inbox_address_personal: 'me@example.com',
+        phone_inbox_grant_work_outlook: 'secret-grant-2',
+        ceo_nylas_grant_id: 'secret-grant-3',
+      }),
+    });
+    expect(result.created.sort()).toEqual(['ceo-inbox', 'curia', 'personal', 'work-outlook']);
+
+    const personal = (await repo.getByName('personal'))!; // seeded above
+    expect(personal).toMatchObject({ ownerKind: 'principal', address: 'me@example.com', grantSecretKey: 'phone_inbox_grant_personal', canTriage: true, canSend: false });
+    expect(await repo.getByName('moonray')).toBeNull(); // no grant, so not registered
+    expect((await repo.getByName('work-outlook'))!.grantSecretKey).toBe('phone_inbox_grant_work_outlook'); // seeded above
+    expect((await repo.getByName('work-outlook'))!.address).toBeNull();
+    expect(await repo.getByName('curia')).toMatchObject({ ownerKind: 'agent', canSend: true, canTriage: false, grantSecretKey: 'channel.email.curia.nylas_grant_id' });
+    expect(await repo.getByName('ceo-inbox')).toMatchObject({ ownerKind: 'principal', canTriage: false, canSend: false, canDraft: true });
+  });
+
+  it('never stores a grant value', async () => {
+    await seedMailboxes({ repo, logger, emailAccounts: accounts(), secrets: vault({ phone_inbox_grant_personal: 'secret-grant-1', ceo_nylas_grant_id: 'secret-grant-3' }) });
+    const { rows } = await pool.query('SELECT * FROM mailboxes');
+    expect(JSON.stringify(rows)).not.toContain('secret-grant');
+  });
+
+  it('is idempotent and leaves rows the owner changed alone', async () => {
+    const deps = { repo, logger, emailAccounts: accounts(), secrets: vault({ phone_inbox_grant_personal: 'g' }) };
+    expect((await seedMailboxes(deps)).created).toEqual(['personal']);
+    await repo.update((await repo.getByName('personal'))!.id, { canTriage: false }); // seeded above
+    expect((await seedMailboxes(deps)).created).toEqual([]);
+    expect((await repo.getByName('personal'))!.canTriage).toBe(false);
+  });
+
+  it('skips an account whose address another mailbox already has, and carries on', async () => {
+    const result = await seedMailboxes({
+      repo,
+      logger,
+      emailAccounts: accounts({ name: 'curia', selfEmail: 'ME@example.com' }),
+      secrets: vault({ phone_inbox_grant_personal: 'g', phone_inbox_address_personal: 'me@example.com', ceo_nylas_grant_id: 'g3' }),
+    });
+    expect(result.skipped).toEqual(['curia']);
+    expect(result.created.sort()).toEqual(['ceo-inbox', 'personal']);
   });
 });
