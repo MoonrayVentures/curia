@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { BooksShell } from './BooksShell.js';
 import { apiFetch } from '../api.js';
 import { formatCents } from './budget-utils.js';
+import { accountNames, decisionLabel, duplicateRisk, type QboAccountLists } from './books-review.js';
 
 // Mirrors GET /api/books/batches and /api/books/batches/:id (src/channels/http/routes/books-batches.ts).
 // Row text comes from bank files: it is rendered as plain text by React and never as HTML.
@@ -20,6 +21,8 @@ interface BatchSummary {
   posted: number;
   failed: number;
   manual: number;
+  /** Rows sent to QuickBooks unreconciled (ADR-101). */
+  unreconciled: number;
 }
 
 interface RowResult {
@@ -36,11 +39,13 @@ interface BatchRow {
   row: Record<string, unknown>;
   decision: Decision;
   result: RowResult | null;
+  /** The open flags the row had when it was sent to QuickBooks unreconciled; null when approved as usual. */
+  unreconciled: string[] | null;
   /** The company expense reports this row repays; while there are any it is held back from the books agent. */
   expenseReports?: Array<{ id: string; number: number; appliedCents: number }>;
 }
 
-interface BatchDetail extends Omit<BatchSummary, 'rows' | 'pending' | 'approved' | 'skipped' | 'posted' | 'failed' | 'manual'> {
+interface BatchDetail extends Omit<BatchSummary, 'rows' | 'pending' | 'approved' | 'skipped' | 'posted' | 'failed' | 'manual' | 'unreconciled'> {
   rows: BatchRow[];
 }
 
@@ -75,9 +80,10 @@ function formatAmount(a: unknown): string {
   return Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : text(a);
 }
 
-function ResultCell({ r }: { r: RowResult | null }) {
+function ResultCell({ r, unreconciled }: { r: RowResult | null; unreconciled: boolean }) {
   if (!r) return null;
-  const label = r.status === 'posted' ? `Posted${r.qbo_id ? ` (QuickBooks ${r.entity ?? 'entry'} ${r.qbo_id})` : ''}`
+  const label = r.status === 'posted'
+    ? `Posted${unreconciled ? ' unreconciled' : ''}${r.qbo_id ? ` (QuickBooks ${r.entity ?? 'entry'} ${r.qbo_id})` : ''}`
     : r.status === 'manual' ? 'Enter by hand'
     : r.status === 'failed' ? 'Failed'
     : 'Skipped by the agent';
@@ -94,6 +100,14 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [qboLists, setQboLists] = useState<QboAccountLists | null>(null);
+
+  // QuickBooks' accounts, offered in Category: a row is only sent unreconciled to one of them.
+  useEffect(() => {
+    apiFetch('/api/books/quickbooks-lists')
+      .then(async res => { if (res.ok) setQboLists(await res.json() as QboAccountLists); })
+      .catch((e: unknown) => console.error('could not load the QuickBooks accounts', e));
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -107,8 +121,8 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
   useEffect(() => { void load(); }, [load]);
 
   const categories = useMemo(
-    () => [...new Set((batch?.rows ?? []).map(r => text(r.row['category'])).filter(Boolean))].sort(),
-    [batch],
+    () => [...new Set([...accountNames(qboLists), ...(batch?.rows ?? []).map(r => text(r.row['category'])).filter(Boolean)])].sort(),
+    [batch, qboLists],
   );
 
   async function saveEdit(rowId: string, field: EditableField, value: string, current: string) {
@@ -123,15 +137,17 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
     await load();
   }
 
-  async function decide(decision: Decision) {
+  /** Approves, skips or undoes the selected rows, or sends them to QuickBooks unreconciled. */
+  async function decide(decision: Decision | 'unreconciled') {
     if (selected.size === 0) return;
     setBusy(true);
     setMessage(null);
     try {
-      const res = await apiFetch(`/api/books/batches/${encodeURIComponent(batchId)}/decide`, {
+      const path = decision === 'unreconciled' ? 'send-unreconciled' : 'decide';
+      const res = await apiFetch(`/api/books/batches/${encodeURIComponent(batchId)}/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ row_ids: [...selected], decision }),
+        body: JSON.stringify(decision === 'unreconciled' ? { row_ids: [...selected] } : { row_ids: [...selected], decision }),
       });
       if (!res.ok) throw new Error(await errorText(res));
       setSelected(new Set());
@@ -151,6 +167,7 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
 
   if (!batch) return <div style={{ padding: 24, fontSize: 13, color: message?.error ? 'var(--app-destructive)' : 'var(--app-fg-muted)' }}>{message?.text ?? 'Loading…'}</div>;
 
+  const risky = duplicateRisk(batch.rows.filter(r => selected.has(r.id)).map(r => r.row));
   const inputStyle = {
     width: '100%', padding: '4px 6px', fontSize: 12, borderRadius: 4, border: '1px solid var(--app-input-bd)',
     background: 'var(--app-card)', color: 'var(--app-fg)', fontFamily: 'inherit',
@@ -165,11 +182,26 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
         </div>
         <div className="records-toolbar-right" style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="btn btn-primary" disabled={busy || selected.size === 0} onClick={() => void decide('approved')}>Approve selected</button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy || selected.size === 0}
+            title="Post flagged rows to QuickBooks as they are, with the account chosen in Category, and finish them there"
+            onClick={() => void decide('unreconciled')}
+          >
+            Send unreconciled
+          </button>
           <button type="button" className="btn btn-secondary" disabled={busy || selected.size === 0} onClick={() => void decide('skipped')}>Skip selected</button>
           <button type="button" className="btn btn-secondary" disabled={busy || selected.size === 0} onClick={() => void decide('pending')}>Undo</button>
         </div>
       </div>
       {message && <div style={{ padding: '8px 20px', fontSize: 13, color: message.error ? 'var(--app-destructive)' : 'var(--app-fg)' }}>{message.text}</div>}
+      {risky > 0 && (
+        <div style={{ padding: '8px 20px', fontSize: 13, color: 'var(--app-fg-muted)' }}>
+          {risky === 1 ? '1 selected row is' : `${risky} selected rows are`} close to an entry already in QuickBooks (the amount or
+          date differs). Sending {risky === 1 ? 'it' : 'them'} unreconciled adds a second entry for you to match up in QuickBooks.
+        </div>
+      )}
       <datalist id="books-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
       <div className="records-table-wrap">
         <table className="records-table">
@@ -221,8 +253,13 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
                     ))}
                   </td>
                   <td>
-                    <span className={`status-pill${r.decision === 'approved' ? ' confirmed' : r.decision === 'skipped' ? ' cancelled' : ' pending'}`}>{r.decision}</span>
-                    <ResultCell r={r.result} />
+                    <span
+                      className={`status-pill${r.decision === 'approved' ? (r.unreconciled ? ' provisional' : ' confirmed') : r.decision === 'skipped' ? ' cancelled' : ' pending'}`}
+                      title={r.unreconciled ? `Open when sent: ${r.unreconciled.map(k => k.replace(/_/g, ' ')).join(', ')}` : undefined}
+                    >
+                      {decisionLabel(r.decision, r.unreconciled)}
+                    </span>
+                    <ResultCell r={r.result} unreconciled={!!r.unreconciled} />
                     {r.expenseReports?.map(e => (
                       <div key={e.id} style={{ fontSize: 12, marginTop: 4 }}>
                         <Link to="/books/expenses">Repays expense report #{e.number}</Link>: {formatCents(e.appliedCents)}
@@ -433,7 +470,7 @@ export default function BooksReviewPage() {
           {batches && batches.length > 0 && (
             <table className="records-table">
               <thead>
-                <tr><th>Batch</th><th>Created</th><th style={{ textAlign: 'right' }}>Rows</th><th style={{ textAlign: 'right' }}>To review</th><th style={{ textAlign: 'right' }}>Approved</th><th style={{ textAlign: 'right' }}>Posted</th><th style={{ textAlign: 'right' }}>Failed / by hand</th></tr>
+                <tr><th>Batch</th><th>Created</th><th style={{ textAlign: 'right' }}>Rows</th><th style={{ textAlign: 'right' }}>To review</th><th style={{ textAlign: 'right' }}>Approved</th><th style={{ textAlign: 'right' }}>Sent unreconciled</th><th style={{ textAlign: 'right' }}>Posted</th><th style={{ textAlign: 'right' }}>Failed / by hand</th></tr>
               </thead>
               <tbody>
                 {batches.map(b => (
@@ -443,6 +480,7 @@ export default function BooksReviewPage() {
                     <td style={{ textAlign: 'right' }}>{b.rows}</td>
                     <td style={{ textAlign: 'right' }}>{b.pending}</td>
                     <td style={{ textAlign: 'right' }}>{b.approved}</td>
+                    <td style={{ textAlign: 'right' }}>{b.unreconciled}</td>
                     <td style={{ textAlign: 'right' }}>{b.posted}</td>
                     <td style={{ textAlign: 'right' }}>{b.failed + b.manual}</td>
                   </tr>

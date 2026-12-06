@@ -8,6 +8,10 @@
 // A row applied to a company expense report is held (books_row_held, ADR-076): it cannot be approved, is never handed
 // to the agent, is not refreshed by a push, and no longer counts as waiting for review. Every change that could race
 // with applying a payment takes the same lock.
+//
+// A flagged row can also be sent to QuickBooks unreconciled (ADR-101): it is approved like any other, with the open flag
+// kinds kept in `unreconciled` and handed to the agent, so the poster lets it through and the owner finishes it in
+// QuickBooks. Only the owner's choice sets that field: a pushed row cannot.
 
 import type { DbPool } from '../db/connection.js';
 import { locked } from '../expenses/common.js';
@@ -19,6 +23,9 @@ export type ResultStatus = 'posted' | 'manual' | 'failed' | 'skipped';
 
 /** Flags that stop a row being approved until a category is chosen. */
 export const BLOCKING_FLAG_KINDS = ['needs_category', 'row_error', 'unpaired_transfer', 'amount_differs', 'date_differs'] as const;
+
+/** What the books run says about a row matched to an entry already in QuickBooks: posting it again would double it. */
+export const MATCHED_QBO_STATUSES = ['already booked', 'TIMING'] as const;
 
 export const MAX_ROWS = 2000;
 export const MAX_BATCH_BYTES = 2 * 1024 * 1024;
@@ -40,6 +47,8 @@ export interface BatchRow {
   edits: Partial<Record<EditableField, string>>;
   decision: Decision;
   result: RowResult | null;
+  /** The open flags the row had when the owner sent it to QuickBooks unreconciled; null when it was approved as usual. */
+  unreconciled: string[] | null;
   /** The expense reports this row repays. While there are any, the row is held back from the books agent. */
   expenseReports?: Array<{ id: string; number: number; appliedCents: number }>;
 }
@@ -79,6 +88,8 @@ export interface BatchSummary {
   posted: number;
   failed: number;
   manual: number;
+  /** Rows sent to QuickBooks unreconciled (ADR-101), posted or not yet. */
+  unreconciled: number;
   /** Rows applied to expense reports, which wait for nothing. */
   held: number;
   report: Record<string, unknown>;
@@ -150,11 +161,31 @@ function flagKinds(data: Record<string, unknown>): string[] {
 
 /** Why a row cannot be approved yet, or null: it has an open flag and still no category after the person's edits. */
 export function approvalBlocker(row: Record<string, unknown>): string | null {
-  const blocking = flagKinds(row).filter(k => (BLOCKING_FLAG_KINDS as readonly string[]).includes(k));
+  const blocking = blockingFlags(row);
   if (blocking.length === 0) return null;
   const category = typeof row.category === 'string' ? row.category.trim() : '';
   if (category) return null;
   return `Row ${String(row.id)} has an unresolved flag (${blocking.join(', ')}) and no category: choose a category first`;
+}
+
+/**
+ * Why a row cannot be sent to QuickBooks unreconciled, or null. It needs an open flag (otherwise approve it as usual),
+ * must not be matched to an entry already in QuickBooks, and needs an account that is in QuickBooks, chosen by the owner.
+ */
+export function unreconciledBlocker(row: Record<string, unknown>, accounts: ReadonlySet<string>): string | null {
+  const id = String(row.id);
+  if (blockingFlags(row).length === 0) return `Row ${id} has nothing left to reconcile: approve it instead`;
+  if ((MATCHED_QBO_STATUSES as readonly unknown[]).includes(row.qbo_status)) {
+    return `Row ${id} is already in QuickBooks: sending it would book it twice`;
+  }
+  const account = typeof row.category === 'string' ? row.category.trim() : '';
+  if (!account) return `Row ${id} needs a QuickBooks account: choose one in Category first`;
+  if (!accounts.has(account)) return `Row ${id}: "${account.slice(0, 80)}" is not an account in QuickBooks: choose one from the list`;
+  return null;
+}
+
+function blockingFlags(row: Record<string, unknown>): string[] {
+  return [...new Set(flagKinds(row).filter(k => (BLOCKING_FLAG_KINDS as readonly string[]).includes(k)))];
 }
 
 interface RowRecord {
@@ -164,15 +195,27 @@ interface RowRecord {
   edits: Record<string, unknown>;
   decision: Decision;
   result: RowResult | null;
+  unreconciled: string[] | null;
 }
 
-const toBatchRow = (r: RowRecord): BatchRow => ({
-  id: r.row_id,
-  row: { ...r.data, ...r.edits, id: r.row_id },
-  edits: r.edits as Partial<Record<EditableField, string>>,
-  decision: r.decision,
-  result: r.result,
-});
+/**
+ * The row as the agent and the page read it. `unreconciled` is set only from the owner's choice: a value a pushed row
+ * carries under that name is dropped, so a bank file can never get a flagged row past the poster.
+ */
+function toBatchRow(r: RowRecord): BatchRow {
+  const { unreconciled: _pushed, ...row } = { ...r.data, ...r.edits };
+  void _pushed;
+  return {
+    id: r.row_id,
+    row: { ...row, ...(r.unreconciled ? { unreconciled: r.unreconciled } : {}), id: r.row_id },
+    edits: r.edits as Partial<Record<EditableField, string>>,
+    decision: r.decision,
+    result: r.result,
+    unreconciled: r.unreconciled,
+  };
+}
+
+const ROW_COLUMNS = 'row_id, data, edits, decision, result, unreconciled';
 
 const isPosted = (r: { result: RowResult | null }): boolean => r.result?.status === 'posted';
 
@@ -261,6 +304,7 @@ export class BatchStore {
     const { rows } = await this.pool.query<{
       batch_id: string; created_at: Date; status: string; report: Record<string, unknown>;
       total: string; pending: string; approved: string; skipped: string; posted: string; failed: string; manual: string; held: string;
+      unreconciled: string;
     }>(
       `SELECT b.batch_id, b.created_at, b.status, b.report,
               count(r.row_id) AS total,
@@ -270,7 +314,8 @@ export class BatchStore {
               count(*) FILTER (WHERE r.decision = 'skipped') AS skipped,
               count(*) FILTER (WHERE r.result->>'status' = 'posted') AS posted,
               count(*) FILTER (WHERE r.result->>'status' = 'failed') AS failed,
-              count(*) FILTER (WHERE r.result->>'status' = 'manual') AS manual
+              count(*) FILTER (WHERE r.result->>'status' = 'manual') AS manual,
+              count(*) FILTER (WHERE r.unreconciled IS NOT NULL AND r.decision = 'approved') AS unreconciled
          FROM books_batches b LEFT JOIN books_batch_rows r USING (batch_id)
         GROUP BY b.batch_id ORDER BY b.created_at DESC LIMIT 100`,
     );
@@ -278,6 +323,7 @@ export class BatchStore {
       batch_id: r.batch_id, created_at: r.created_at.toISOString(), status: r.status, report: r.report,
       rows: Number(r.total), pending: Number(r.pending), approved: Number(r.approved), skipped: Number(r.skipped),
       posted: Number(r.posted), failed: Number(r.failed), manual: Number(r.manual), held: Number(r.held),
+      unreconciled: Number(r.unreconciled),
     }));
   }
 
@@ -321,7 +367,7 @@ export class BatchStore {
     const batch = b.rows[0];
     if (!batch) throw new BatchError('No such batch', 'not_found');
     const r = await this.pool.query<RowRecord>(
-      `SELECT row_id, data, edits, decision, result FROM books_batch_rows
+      `SELECT ${ROW_COLUMNS} FROM books_batch_rows
         WHERE batch_id = $1 ORDER BY data->>'date', data->>'account', row_id`,
       [batchId],
     );
@@ -347,7 +393,7 @@ export class BatchStore {
 
   private async loadRow(batchId: string, rowId: string): Promise<RowRecord> {
     const { rows } = await this.pool.query<RowRecord>(
-      'SELECT row_id, data, edits, decision, result FROM books_batch_rows WHERE batch_id = $1 AND row_id = $2',
+      `SELECT ${ROW_COLUMNS} FROM books_batch_rows WHERE batch_id = $1 AND row_id = $2`,
       [batchId, rowId],
     );
     const row = rows[0];
@@ -365,7 +411,7 @@ export class BatchStore {
     const upd = await this.pool.query<RowRecord>(
       `UPDATE books_batch_rows SET edits = $3::jsonb
         WHERE batch_id = $1 AND row_id = $2 AND decision = 'pending' AND COALESCE(result->>'status', '') <> 'posted'
-        RETURNING row_id, data, edits, decision, result`,
+        RETURNING ${ROW_COLUMNS}`,
       [batchId, rowId, JSON.stringify(next)],
     );
     if (!upd.rows[0]) throw new BatchError('That row changed while you were editing it: reload and try again', 'locked');
@@ -381,7 +427,7 @@ export class BatchStore {
     if (rowIds.length === 0 || rowIds.length > MAX_ROWS) throw new BatchError('Choose at least one row');
     return locked(this.pool, async db => {
       const { rows } = await db.query<RowRecord & { held: boolean }>(
-        `SELECT r.row_id, r.data, r.edits, r.decision, r.result, NOT (${NOT_HELD}) AS held
+        `SELECT r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled, NOT (${NOT_HELD}) AS held
            FROM books_batch_rows r WHERE r.batch_id = $1 AND r.row_id = ANY($2::text[])`,
         [batchId, rowIds],
       );
@@ -394,13 +440,49 @@ export class BatchStore {
           if (blocker) throw new BatchError(blocker);
         }
       }
-      // Approving again clears an earlier failed or manual result, so the agent picks the row up afresh.
+      // Approving again clears an earlier failed or manual result, so the agent picks the row up afresh. Any decision
+      // made here is an ordinary one, so it ends an earlier send-unreconciled.
       const upd = await db.query(
         `UPDATE books_batch_rows
             SET decision = $3::text, decided_at = CASE WHEN $3::text = 'pending' THEN NULL ELSE now() END,
-                result = CASE WHEN $3::text = 'approved' THEN NULL ELSE result END
+                result = CASE WHEN $3::text = 'approved' THEN NULL ELSE result END,
+                unreconciled = NULL
           WHERE batch_id = $1 AND row_id = ANY($2::text[]) AND COALESCE(result->>'status', '') <> 'posted'`,
         [batchId, rowIds, decision],
+      );
+      return upd.rowCount ?? 0;
+    });
+  }
+
+  /**
+   * Sends flagged rows to QuickBooks unreconciled (ADR-101): approves them, keeping the open flag kinds, so the agent
+   * posts them with the account the owner chose. `accounts` is the live list of QuickBooks account names. All or nothing.
+   */
+  async sendUnreconciled(batchId: string, rowIds: string[], accounts: ReadonlySet<string>): Promise<number> {
+    if (rowIds.length === 0 || rowIds.length > MAX_ROWS) throw new BatchError('Choose at least one row');
+    return locked(this.pool, async db => {
+      const { rows } = await db.query<RowRecord & { held: boolean }>(
+        `SELECT r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled, NOT (${NOT_HELD}) AS held
+           FROM books_batch_rows r WHERE r.batch_id = $1 AND r.row_id = ANY($2::text[])`,
+        [batchId, rowIds],
+      );
+      if (rows.length !== new Set(rowIds).size) throw new BatchError('One of those rows is not in this batch', 'not_found');
+      const flags: Record<string, string[]> = {};
+      for (const r of rows) {
+        if (isPosted(r)) throw new BatchError(`Row ${r.row_id} is already posted to QuickBooks`, 'locked');
+        if (r.held) throw new BatchError(`Row ${r.row_id} repays an expense report: remove that payment before sending it`, 'locked');
+        const row = { ...r.data, ...r.edits, id: r.row_id };
+        const blocker = unreconciledBlocker(row, accounts);
+        if (blocker) throw new BatchError(blocker);
+        flags[r.row_id] = blockingFlags(row);
+      }
+      const upd = await db.query(
+        `UPDATE books_batch_rows r
+            SET decision = 'approved', decided_at = now(), result = NULL,
+                unreconciled = ARRAY(SELECT jsonb_array_elements_text(f.value))
+           FROM jsonb_each($2::jsonb) AS f
+          WHERE r.batch_id = $1 AND r.row_id = f.key AND COALESCE(r.result->>'status', '') <> 'posted'`,
+        [batchId, JSON.stringify(flags)],
       );
       return upd.rowCount ?? 0;
     });
@@ -415,7 +497,7 @@ export class BatchStore {
       `WITH offered AS (
          UPDATE books_batch_rows r SET offered_at = now()
           WHERE r.decision = 'approved' AND r.result IS NULL AND ${NOT_HELD}
-          RETURNING r.batch_id, r.row_id, r.data, r.edits, r.decision, r.result
+          RETURNING r.batch_id, r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled
        )
        SELECT * FROM offered ORDER BY batch_id, data->>'date', data->>'account', row_id`,
     ));
@@ -461,6 +543,7 @@ export class BatchStore {
       const upd = await locked(this.pool, db => db.query(
         `UPDATE books_batch_rows
             SET result = $3::jsonb,
+                unreconciled = CASE WHEN $4::text IN ('failed', 'manual') THEN NULL ELSE unreconciled END,
                 decision = CASE WHEN $4::text IN ('failed', 'manual') THEN 'pending'
                                 WHEN $4::text = 'skipped' THEN 'skipped' ELSE 'approved' END
           WHERE batch_id = $1 AND row_id = $2
