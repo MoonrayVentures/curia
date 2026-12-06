@@ -7,12 +7,16 @@
 //   inbox_triage_min_confidence     0..1, default 0.6 (below it urgent/drafted become an unsure "seen")
 //   nylas_api_key, nylas_region     shared with /phone/inbox
 //   phone_inbox_grant_<account>     Nylas grant per mailbox (personal | moonray | work_outlook)
+//
+// Which mailboxes to watch comes from the mailbox registry (ADR-102) when it is given and has any; the three phone
+// mailboxes above are the fallback, so triage keeps working if the registry is empty or cannot be read.
 
 import type { EventBus } from '../bus/bus.js';
 import type { Logger } from '../logger.js';
 import type { SecretsService } from '../secrets/secrets-service.js';
 import { NYLAS_REGIONS, type NylasRegion } from '../phone-inbox/nylas-mailbox.js';
 import { PHONE_INBOX_ACCOUNT_IDS } from '../phone-inbox/phone-inbox-service.js';
+import type { MailboxesRepo } from '../mailboxes/mailboxes-repo.js';
 import { AgentClassifier, type AgentClassifierConfig } from './agent-classifier.js';
 import type { ContactLookup } from './contact-lookup.js';
 import { NtfyNotifier } from './ntfy-notifier.js';
@@ -40,6 +44,8 @@ export interface InboxTriageDeps {
   unsubscribeEnforcer?: UnsubscribeEnforcer;
   /** Remembers the last successful triage of each mailbox, so triage resumes from there. Without it, only the last 24 hours. */
   progress?: TriageProgress;
+  /** Which mailboxes to watch. Without it, or when it has none, the three phone mailboxes are used. */
+  mailboxes?: Pick<MailboxesRepo, 'triageMailboxes'>;
   fetchImpl?: typeof fetch;
 }
 
@@ -74,10 +80,21 @@ export async function startInboxTriage(deps: InboxTriageDeps): Promise<RunningIn
   }
   const region = regionSetting as NylasRegion; // checked against NYLAS_REGIONS above
 
+  // The source's account id is the mailbox name, so stored triage items, preferences and progress keep their keys.
   const sources: NylasTriageSource[] = [];
-  for (const id of PHONE_INBOX_ACCOUNT_IDS) {
-    const grant = await read(`phone_inbox_grant_${id.replace('-', '_')}`);
-    if (grant) sources.push(new NylasTriageSource(id, apiKey, grant, fetchImpl, region, 0, progress));
+  const registered = await registryMailboxes(deps.mailboxes, logger);
+  if (registered) {
+    for (const mailbox of registered) {
+      if (mailbox.provider !== 'nylas') continue;
+      const grant = await read(mailbox.grantSecretKey);
+      if (grant) sources.push(new NylasTriageSource(mailbox.name, apiKey, grant, fetchImpl, region, 0, progress));
+      else logger.warn({ mailbox: mailbox.name }, 'inbox-triage: mailbox has no grant in the vault, skipping it');
+    }
+  } else {
+    for (const id of PHONE_INBOX_ACCOUNT_IDS) {
+      const grant = await read(`phone_inbox_grant_${id.replace('-', '_')}`);
+      if (grant) sources.push(new NylasTriageSource(id, apiKey, grant, fetchImpl, region, 0, progress));
+    }
   }
   if (sources.length === 0) {
     logger.warn('inbox-triage: off (no phone_inbox_grant_* secret is set)');
@@ -111,6 +128,21 @@ export async function startInboxTriage(deps: InboxTriageDeps): Promise<RunningIn
   const accounts = sources.map((s) => s.accountId);
   logger.info({ accounts }, 'inbox-triage: started');
   return { stop: () => watcher.stop(), accounts };
+}
+
+/** The registry's triage mailboxes, or null to fall back to the phone mailboxes (no registry, none in it, or unreadable). */
+async function registryMailboxes(
+  repo: Pick<MailboxesRepo, 'triageMailboxes'> | undefined,
+  logger: Logger,
+): Promise<Awaited<ReturnType<MailboxesRepo['triageMailboxes']>> | null> {
+  if (!repo) return null;
+  try {
+    const rows = await repo.triageMailboxes();
+    return rows.length > 0 ? rows : null;
+  } catch (err) {
+    logger.warn({ err }, 'inbox-triage: could not read the mailbox registry, using the phone mailboxes');
+    return null;
+  }
 }
 
 /** One mailbox for writing a label from the phone's review cards; null when it has no grant or Nylas is not set up. */
