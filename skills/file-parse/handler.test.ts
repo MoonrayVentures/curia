@@ -493,8 +493,8 @@ describe('FileParseHandler', () => {
       }
     });
 
-    it('flags a no-text-layer PDF with a machine-readable reason, not an LLM call', async () => {
-      const infraLlm = makeInfraLlm('{}');
+    it('flags a PDF with nothing legible with a machine-readable reason, and structures nothing', async () => {
+      const infraLlm = makeInfraLlm('NO_TEXT');
       const handler = new FileParseHandler();
       const fixturePath = path.join(import.meta.dirname, '__fixtures__', 'no-text-layer.pdf');
       const content = (await fs.readFile(fixturePath)).toString('base64');
@@ -511,8 +511,30 @@ describe('FileParseHandler', () => {
         expect(data.confidence).toBe(0);
         expect(data.reason).toBe('no_text_layer');
       }
-      // A PDF with no text layer must not be shipped to the LLM as junk.
-      expect(infraLlm.extract).not.toHaveBeenCalled();
+      // The one call is the look at the blank page; no extraction runs on nothing.
+      expect(infraLlm.extract).toHaveBeenCalledTimes(1);
+    });
+
+    const scanned = async () =>
+      (await fs.readFile(path.join(import.meta.dirname, '__fixtures__', 'scanned-two-pages.pdf'))).toString('base64');
+
+    it('reads a scanned PDF by rendering each page for the vision model', async () => {
+      const infraLlm = makeInfraLlm('Scanned page text');
+      const result = await new FileParseHandler().execute(makeCtx({ content_base64: await scanned(), mime_type: 'application/pdf' }, infraLlm));
+
+      expect(result).toMatchObject({
+        success: true,
+        data: { type: 'pdf', raw_text: 'Scanned page text\n\nScanned page text', pages_read_from_images: 2, confidence: 0.8 },
+      });
+      const image = vi.mocked(infraLlm.extract).mock.calls[0]![1]!.image!;
+      expect(image.mediaType).toBe('image/png');
+      expect(Buffer.from(image.base64, 'base64').subarray(1, 4).toString()).toBe('PNG');
+    });
+
+    it('says which scanned pages it could not read', async () => {
+      const result = await new FileParseHandler().execute(makeCtx({ content_base64: await scanned(), mime_type: 'application/pdf' }, makeInfraLlmError('no vision')));
+
+      expect(result).toMatchObject({ success: true, data: { reason: 'no_text_layer', pages_not_read: [1, 2] } });
     });
 
     it('passes extracted PDF text to the LLM for structured extraction', async () => {

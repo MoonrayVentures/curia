@@ -1,7 +1,7 @@
 {
   "name": "file-parse",
-  "description": "Parse a document (CSV, PDF, HTML, image, ICS, XML, plain text, or Markdown). Pass content_base64 or a temp_file_url, the reported mime_type, and filename. Always pass filename from the download tool or from archive-extract. When mime_type is missing or application/octet-stream, the filename extension selects the parser (.xml, .txt, .md, .markdown, .csv, .pdf, .html, .htm, .ics, and image extensions). A specific mime_type wins over the extension. extract_as structures the result; raw XML, text, Markdown, CSV, and ICS need no model call.",
-  "version": "1.2.1",
+  "description": "Parse a document (CSV, PDF including scans, Word, Excel, PowerPoint, HTML, image, ICS, XML, plain text, or Markdown). Pass content_base64 or a temp_file_url, the reported mime_type, and filename. Always pass filename from the download tool or from archive-extract. When mime_type is missing or application/octet-stream, the filename extension selects the parser. A specific mime_type wins over the extension. extract_as structures the result.",
+  "version": "1.3.0",
   "sensitivity": "normal",
   "action_risk": "medium",
   "provenance_source": true,
@@ -13,13 +13,14 @@
     "extract_as": "string? (optional extraction schema hint; defaults to 'raw'. Known schemas with tailored prompts: 'receipt', 'bank_statement', 'invoice'; 'calendar_invite' on ICS returns deterministic invite fields. Use 'raw' to skip LLM structuring. Any other non-empty string (e.g. 'purchase_order', 'business_card') triggers a generic extraction prompt using the schema name as a hint.)"
   },
   "outputs": {
-    "type": "string (detected content category: 'csv', 'pdf', 'image', 'html', 'calendar_invite', 'xml', 'text', 'markdown')",
+    "type": "string (detected content category: 'csv', 'pdf', 'image', 'html', 'calendar_invite', 'xml', 'text', 'markdown', 'docx', 'xlsx', 'pptx')",
     "raw_text": "string (extracted plain text content)",
     "structured": "object (extracted fields per extract_as schema; null when extract_as is 'raw' or omitted)",
-    "confidence": "number (0–1 confidence in the extraction; 1.0 for deterministic CSV parsing)"
+    "confidence": "number (0–1 confidence in the extraction; 1.0 for deterministic CSV parsing)",
+    "pages_not_read": "number[]? (PDF pages that are scans and were not read; say so to whoever asked)"
   },
   "permissions": [],
   "secrets": [],
-  "timeout": 30000,
+  "timeout": 120000,
   "capabilities": ["infraLlm"]
 }

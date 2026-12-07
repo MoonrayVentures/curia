@@ -1,7 +1,7 @@
 // MIME types and filename extensions that file-parse can read, shared with
 // archive-extract so an extracted entry is labelled the same way it will be parsed.
 
-export type DocumentKind = 'csv' | 'pdf' | 'image' | 'html' | 'ics' | 'text' | 'xml' | 'markdown';
+export type DocumentKind = 'csv' | 'pdf' | 'image' | 'html' | 'ics' | 'text' | 'xml' | 'markdown' | 'docx' | 'xlsx' | 'pptx';
 
 /** MIME type (no parameters) → parser. `image/jpg` is the non-standard alias some mail clients send. */
 export const DOCUMENT_MIME_TYPES: Record<string, DocumentKind> = {
@@ -21,6 +21,10 @@ export const DOCUMENT_MIME_TYPES: Record<string, DocumentKind> = {
   'text/plain': 'text',
   'text/markdown': 'markdown',
   'text/x-markdown': 'markdown',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
 };
 
 /** Lowercase extension, including the dot, → MIME type. Used only as a fallback. */
@@ -39,6 +43,10 @@ export const EXTENSION_MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.xlsm': 'application/vnd.ms-excel.sheet.macroenabled.12',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 /** Last extension of the basename, lowercased, including the dot. Empty when there is none. */

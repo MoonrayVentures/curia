@@ -57,6 +57,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Changed
 
+- **Attachment reading** — Word, Excel, PowerPoint and scanned PDFs can now be read.
 - **Pasted screenshots** — the assistant now sees pictures pasted into email, not just attachments.
 - **Assistant's inbox** — mail is marked read once handled; held or failed replies stay unread.
 - **Email signature layout** — the image now sits left of the signature text.

@@ -7,6 +7,8 @@
 // - HTML: tag stripping, then optional LLM structuring
 // - ICS: deterministic calendar invite field extraction
 // - XML, plain text, Markdown: UTF-8 decode, no XML parser (external entities stay inert)
+// - Word, Excel, PowerPoint: text read from the zipped XML (office.ts)
+// - PDF pages with no real text layer (scans): rendered and read by InfraLlm vision
 //
 // All LLM calls go through the constrained InfraLlm service (classify + extract
 // only) so costs and latency are tracked by the telemetry infrastructure.
@@ -25,6 +27,8 @@ const require = createRequire(import.meta.url);
 const { PDFParse } = require('pdf-parse') as typeof import('pdf-parse');
 const { parse, NodeType } = require('node-html-parser') as typeof import('node-html-parser');
 import { parseCsv } from './csv.js';
+import { readOffice, type OfficeKind } from './office.js';
+import { readScannedPages } from './pdf-scan.js';
 import { getExtractionPrompt, type ExtractAs } from './prompts.js';
 
 // extract_as is open-ended: 'receipt', 'bank_statement', 'invoice' have tailored prompts;
@@ -92,9 +96,11 @@ export class FileParseHandler implements ToolHandler {
       const shownMime = mimeType || '(none)';
       const ext = filenameExtension(filename) || '(none)';
       const supported = Object.keys(DOCUMENT_MIME_TYPES).join(', ');
+      const legacy = ['.doc', '.xls', '.ppt'].includes(ext)
+        ? ' This is the old Office format: ask for it saved as .docx, .xlsx, .pptx or PDF.' : '';
       return {
         success: false,
-        error: `Unsupported mime_type: ${shownMime} (filename extension: ${ext}). Supported: ${supported}`,
+        error: `Unsupported mime_type: ${shownMime} (filename extension: ${ext}). Supported: ${supported}.${legacy}`,
       };
     }
     // Only reject empty strings — any non-empty extract_as is valid.
@@ -121,6 +127,10 @@ export class FileParseHandler implements ToolHandler {
         case 'xml':
         case 'markdown':
           return await this.handleText(ctx, infraLlm, buffer, contentType, extractAs);
+        case 'docx':
+        case 'xlsx':
+        case 'pptx':
+          return await this.handleOffice(ctx, infraLlm, buffer, contentType, extractAs);
       }
     } catch (err) {
       ctx.log.error({ err, mimeType }, 'file-parse: unexpected error');
@@ -223,7 +233,7 @@ export class FileParseHandler implements ToolHandler {
     return this.buildResult(ctx, 'image', result.text, extractAs, prompt !== null);
   }
 
-  // --- PDF: text extraction + optional LLM structuring ---
+  // --- PDF: text extraction (vision for scanned pages) + optional LLM structuring ---
 
   private async handlePdf(
     ctx: ToolContext,
@@ -231,16 +241,17 @@ export class FileParseHandler implements ToolHandler {
     buffer: Buffer,
     extractAs: ExtractAs,
   ): Promise<ToolResult> {
-    let rawText: string;
+    let pages: { num: number; text: string }[];
     try {
-      const parser = new PDFParse({ data: buffer });
+      // pdf.js takes ownership of the array it is given, so each parser gets its own copy.
+      const parser = new PDFParse({ data: new Uint8Array(buffer) });
       try {
         // pageJoiner: '' suppresses pdf-parse v2's default "-- N of M --" page
         // markers. Without this, a text-less PDF yields marker noise instead of
-        // an empty string (defeating the image-only check below), and extracted
-        // text is polluted with separators.
+        // an empty string (defeating the scan check), and extracted text is
+        // polluted with separators.
         const parsed = await parser.getText({ pageJoiner: '' });
-        rawText = parsed.text ?? '';
+        pages = parsed.pages.map((p) => ({ num: p.num, text: p.text ?? '' }));
       } finally {
         // Release the pdfjs worker/resources, but never let a cleanup failure
         // overwrite a real extraction error (or a good result) on the way out.
@@ -253,30 +264,49 @@ export class FileParseHandler implements ToolHandler {
       return { success: false, error: 'Failed to extract text from PDF — the file may be corrupt or unreadable' };
     }
 
+    const scan = await readScannedPages(ctx, infraLlm, buffer, pages);
+    const rawText = scan.pages.map((p) => p.text).filter((t) => t.trim()).join('\n\n');
+    const pageNotes = {
+      ...(scan.read > 0 ? { pages_read_from_images: scan.read } : {}),
+      ...(scan.unread.length > 0 ? { pages_not_read: scan.unread } : {}),
+    };
+
     if (!rawText.trim()) {
-      // No extractable text layer: a genuinely scanned/image-only PDF (or one
-      // whose fonts carry no extractable text). Parsing succeeded but yielded
-      // nothing — distinct from the extraction *error* above. `reason` gives the
-      // caller a machine-readable fact so it reports the cause instead of
-      // inferring one from an empty string.
+      // Neither a text layer nor anything legible on the rendered pages. `reason`
+      // gives the caller a machine-readable fact so it reports the cause instead
+      // of inferring one from an empty string.
       return {
         success: true,
-        data: {
-          type: 'pdf',
-          raw_text: '',
-          structured: null,
-          confidence: 0,
-          reason: 'no_text_layer',
-        },
+        data: { type: 'pdf', raw_text: '', structured: null, confidence: 0, reason: 'no_text_layer', ...pageNotes },
       };
     }
 
-    if (extractAs === 'raw') {
-      return { success: true, data: { type: 'pdf', raw_text: rawText, structured: null, confidence: 1.0 } };
-    }
+    const result: ToolResult = extractAs === 'raw'
+      ? { success: true, data: { type: 'pdf', raw_text: rawText, structured: null, confidence: scan.read > 0 ? 0.8 : 1.0 } }
+      : await this.extractStructured(ctx, infraLlm, 'pdf', rawText, extractAs);
+    return result.success ? { success: true, data: { ...(result.data as Record<string, unknown>), ...pageNotes } } : result;
+  }
 
-    // Run LLM extraction on the text
-    return await this.extractStructured(ctx, infraLlm, 'pdf', rawText, extractAs);
+  // --- Word, Excel, PowerPoint ---
+
+  private async handleOffice(
+    ctx: ToolContext,
+    infraLlm: InfraLlm,
+    buffer: Buffer,
+    kind: OfficeKind,
+    extractAs: ExtractAs,
+  ): Promise<ToolResult> {
+    let office: { text: string; truncated: boolean };
+    try {
+      office = await readOffice(buffer, kind);
+    } catch (err) {
+      ctx.log.warn({ err, kind }, 'file-parse: could not read Office file');
+      return { success: false, error: `Failed to read the .${kind} file — it may be corrupt, password-protected or too large` };
+    }
+    if (extractAs === 'raw' || !office.text) {
+      return { success: true, data: { type: kind, raw_text: office.text, structured: null, confidence: office.text ? 1.0 : 0 } };
+    }
+    return await this.extractStructured(ctx, infraLlm, kind, office.text, extractAs);
   }
 
   // --- HTML: tag stripping + optional LLM structuring ---
@@ -302,7 +332,7 @@ export class FileParseHandler implements ToolHandler {
   private async extractStructured(
     ctx: ToolContext,
     infraLlm: InfraLlm,
-    type: 'pdf' | 'html' | 'text' | 'xml' | 'markdown',
+    type: 'pdf' | 'html' | 'text' | 'xml' | 'markdown' | OfficeKind,
     rawText: string,
     extractAs: ExtractAs,
   ): Promise<ToolResult> {
@@ -335,7 +365,7 @@ export class FileParseHandler implements ToolHandler {
 
   private buildResult(
     ctx: ToolContext,
-    type: 'csv' | 'pdf' | 'image' | 'html' | 'text' | 'xml' | 'markdown',
+    type: 'csv' | 'pdf' | 'image' | 'html' | 'text' | 'xml' | 'markdown' | OfficeKind,
     llmText: string,
     extractAs: ExtractAs,
     isStructured: boolean,
