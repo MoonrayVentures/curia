@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
 import { SettingsLayout } from './SettingsPage';
 import { ToneStyleField, DetailSlider } from '../components/settings/ToneFields';
+import { SignatureImageField } from '../components/settings/SignatureImageField';
 import {
   ChangeNoteField,
   ConfigHistory,
@@ -215,22 +216,13 @@ function PersonalitySection() {
               Format with **bold**, *italic* and [link text](https://example.com).
             </p>
           </div>
-          <div className="wizard-field">
-            <label htmlFor="asst-signature-logo">Signature logo (image address)</label>
-            <input
-              id="asst-signature-logo"
-              type="url"
-              placeholder="https://example.com/logo.png"
-              value={identity.assistant.signatureLogoUrl ?? ''}
-              onChange={e => setIdentity({
-                ...identity,
-                assistant: { ...identity.assistant, signatureLogoUrl: e.target.value },
-              })}
-            />
-            <p className="settings-muted-hint">
-              Optional. A PNG or JPG anyone can open, shown under the signature.
-            </p>
-          </div>
+          <SignatureImageField
+            value={identity.assistant.signatureLogoUrl ?? ''}
+            onChange={signatureLogoUrl => setIdentity(current => current && ({
+              ...current,
+              assistant: { ...current.assistant, signatureLogoUrl },
+            }))}
+          />
 
           <ToneStyleField
             value={identity.tone.style}

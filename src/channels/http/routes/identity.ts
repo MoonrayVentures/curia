@@ -10,6 +10,9 @@
 //   PUT  /api/identity         — save a new version and trigger hot reload
 //   GET  /api/identity/history — return all versions, newest first
 //   POST /api/identity/reload  — force a reload from DB (used post-wizard)
+//   POST /api/identity/signature-image — store an image for the email signature
+//
+// GET /signature-images/:file serves a stored image without auth: mail clients load it.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -26,6 +29,7 @@ export const LENGTH_LIMITS_RESPONSE = {
   bands: DETAIL_BANDS,
 };
 import { assertSecret, type SessionStore } from '../session-auth.js';
+import { MAX_SIGNATURE_IMAGE_BYTES, readSignatureImage, saveSignatureImage } from '../../../identity/signature-images.js';
 
 /**
  * Returns true if the office identity has ever been explicitly configured via the
@@ -87,6 +91,42 @@ export async function identityRoutes(
     } catch (err) {
       request.log.error({ err }, 'GET /api/identity: failed to query configured flag or get identity');
       return reply.status(500).send({ error: 'Failed to get identity. Check server logs.' });
+    }
+  });
+
+  // -- Signature images --
+
+  // Base64 in JSON grows the image by a third; the limit leaves room for that and no more.
+  const imageBodyLimit = Math.ceil(MAX_SIGNATURE_IMAGE_BYTES * 1.4);
+  app.post('/api/identity/signature-image', { ...AUTH_RATE, bodyLimit: imageBodyLimit }, async (request, reply) => {
+    if (!requireAuth(request, reply)) return;
+    const data = (request.body as { data?: unknown } | null)?.data;
+    if (typeof data !== 'string' || data === '') {
+      return reply.status(400).send({ error: 'Request body must include the image as base64 "data"' });
+    }
+    try {
+      const path = await saveSignatureImage(pool, Buffer.from(data, 'base64'));
+      if (!path) return reply.status(400).send({ error: 'Use a GIF, PNG or JPEG of 2 MB or less.' });
+      return reply.send({ path });
+    } catch (err) {
+      request.log.error({ err }, 'POST /api/identity/signature-image: save failed');
+      return reply.status(500).send({ error: 'Failed to save the image. Check server logs.' });
+    }
+  });
+
+  app.get('/signature-images/:file', async (request, reply) => {
+    const { file } = request.params as { file: string };
+    try {
+      const image = await readSignatureImage(pool, file);
+      if (!image) return reply.status(404).send({ error: 'Not found' });
+      // The address is the content's hash, so what it returns never changes.
+      return reply
+        .header('Cache-Control', 'public, max-age=31536000, immutable')
+        .type(image.contentType)
+        .send(image.data);
+    } catch (err) {
+      request.log.error({ err }, 'GET /signature-images: read failed');
+      return reply.status(500).send({ error: 'Failed to load the image' });
     }
   });
 
