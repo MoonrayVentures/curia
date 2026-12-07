@@ -161,7 +161,7 @@ export interface NylasMessage {
   attachments: EmailAttachment[];
 }
 
-/** Metadata for a non-inline file attachment on an inbound email. */
+/** Metadata for a file attached to an inbound email, or a picture pasted into it. */
 export interface EmailAttachment {
   /** Nylas attachment ID — required for downloading via the Attachments API. */
   id: string;
@@ -173,6 +173,8 @@ export interface EmailAttachment {
   size: number;
   /** True when the attachment is a calendar invite payload (ICS / text/calendar). */
   isCalendarInvite?: boolean;
+  /** True for a picture pasted into the message body rather than attached as a file. */
+  pasted?: boolean;
 }
 
 /**
@@ -236,6 +238,14 @@ export interface ListMessagesOptions {
   subject?: string;
   /** Provider-native search query (Gmail search syntax, Outlook KQL, etc.) */
   searchQueryNative?: string;
+}
+
+/** Below this an inline picture is taken for a logo or an icon. */
+const PASTED_PICTURE_MIN_BYTES = 20 * 1024;
+
+/** An inline part that is probably a screenshot or photo the sender pasted. GIFs are signature art. */
+function isPastedPicture(contentType: string | undefined, size: number | undefined): boolean {
+  return /^image\/(png|jpe?g|webp)(;|$)/i.test(contentType ?? '') && (size ?? 0) >= PASTED_PICTURE_MIN_BYTES;
 }
 
 /**
@@ -775,21 +785,19 @@ export class NylasClient {
       folders: msg.folders ?? [],
       // headers is only present when the request included fields: 'include_headers'
       headers: msg.headers?.map((h) => ({ name: h.name, value: h.value })),
-      // Filter out inline images (e.g. embedded logos) — only surface real file attachments.
+      // Inline parts are mostly logos and signature graphics, which are left out. A larger inline
+      // picture is most likely a screenshot pasted into the message, so it is surfaced too.
       // The Nylas SDK marks inline parts with isInline: true or contentDisposition: 'inline'.
       attachments: (() => {
         const allAttachments = msg.attachments ?? [];
+        // Check both fields: providers set either one or both depending on their implementation.
+        const isInlinePart = (a: (typeof allAttachments)[number]): boolean =>
+          a.isInline === true
+          || (typeof a.contentDisposition === 'string' && a.contentDisposition.toLowerCase().startsWith('inline'));
         const attachments = allAttachments
-          .filter((a) => {
-            // Exclude inline attachments (embedded images, email signature graphics, CID parts).
-            // Check both fields: providers set either one or both depending on their implementation.
-            const markedInline = a.isInline === true;
-            const dispositionInline =
-              typeof a.contentDisposition === 'string' &&
-              a.contentDisposition.toLowerCase().startsWith('inline');
-            return !markedInline && !dispositionInline;
-          })
+          .filter((a) => !isInlinePart(a) || isPastedPicture(a.contentType, a.size))
           .map((a) => ({
+            ...(isInlinePart(a) ? { pasted: true } : {}),
             id: a.id,
             filename: a.filename ?? 'unnamed',
             contentType: a.contentType ?? 'application/octet-stream',
