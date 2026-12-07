@@ -22,7 +22,8 @@ async function paste(file: File) {
   Object.defineProperty(event, 'clipboardData', { value: { files: [file] } });
   await act(async () => {
     host.querySelector('input[type="url"]')!.dispatchEvent(event);
-    await new Promise(resolve => setTimeout(resolve, 20));
+    // Reading the file and uploading it are asynchronous: wait for the outcome, not for a fixed time.
+    await vi.waitFor(() => expect(host.querySelector('[role="status"]')!.textContent).not.toMatch(/Optional|Uploading/));
   });
   return { host, onChange, fetchMock };
 }

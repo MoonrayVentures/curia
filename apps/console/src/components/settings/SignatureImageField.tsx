@@ -81,7 +81,7 @@ export function SignatureImageField({ value, onChange }: { value: string; onChan
         }}
       />
       {value.startsWith(`${window.location.origin}/`) && (
-        <img src={value} alt="Signature image preview" width={160} />
+        <img src={value} alt="Signature image preview" width={80} />
       )}
       {value && (
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => { onChange(''); setStatus(''); }}>
@@ -89,7 +89,7 @@ export function SignatureImageField({ value, onChange }: { value: string; onChan
         </button>
       )}
       <p className="settings-muted-hint" role="status">
-        {status || 'Optional. Shown 160 pixels wide under the signature. Anyone receiving your email can see it.'}
+        {status || 'Optional. Shown to the left of the signature text. Anyone receiving your email can see it.'}
       </p>
     </div>
   );

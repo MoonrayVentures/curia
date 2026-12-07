@@ -54,6 +54,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Changed
 
+- **Email signature layout** — the image now sits left of the signature text.
 - **Assistant side panel** — budget and Projects pages now share one panel component.
 - **Plan disagreements** — where a plan and pro forma differ, you choose; nothing applies until you do.
 - **Budget categories** — moved to their own tab; editing now opens under the category.
