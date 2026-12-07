@@ -1512,6 +1512,27 @@ export class ContactService {
   }
 
   /**
+   * The contact's knowledge graph node, made now if it has none (imported contacts mostly don't).
+   * Follows the ADR-040 rule: adopt a matching unanchored node, otherwise mint one. Null when the graph
+   * is off, the contact is gone, or it is an organization (which must not get a person node).
+   */
+  async ensureKgNode(contactId: string, source: string): Promise<string | null> {
+    if (!this.entityMemory) return null;
+    const contact = await this.backend.getContact(contactId);
+    if (!contact) return null;
+    if (contact.kgNodeId) return contact.kgNodeId;
+    if (contact.kind === 'organization') return null;
+    const kgNodeId = (await this.adoptUnanchoredPersonNode(contact.displayName, contact.role))
+      ?? (await this.mintAnchoredNodeForContact(contact, source));
+    if (!kgNodeId) return null;
+    // Re-read: embedding the node takes a moment, and the row is written whole.
+    const latest = await this.backend.getContact(contactId);
+    if (!latest || latest.kgNodeId) return latest?.kgNodeId ?? null;
+    await this.backend.updateContact({ ...latest, kgNodeId, updatedAt: new Date() });
+    return kgNodeId;
+  }
+
+  /**
    * Update canonical profile attributes on a contact.
    *
    * Only fields present in `fields` are changed — absent keys leave the current
