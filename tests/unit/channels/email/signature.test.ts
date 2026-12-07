@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripModelSignOff } from '../../../../src/channels/email/signature.js';
+import { bodyEndsWithSignature, emailSignatureHtml, stripModelSignOff } from '../../../../src/channels/email/signature.js';
 
 // #2138: the model's own sign-off is dropped so the gateway's signature is the only one.
 describe('stripModelSignOff', () => {
@@ -47,5 +47,33 @@ describe('stripModelSignOff', () => {
 
   it('leaves a body that is nothing but a sign-off', () => {
     expect(strip('Nathan Curia\nOffice of the CEO')).toBe('Nathan Curia\nOffice of the CEO');
+  });
+});
+
+describe('formatted signature', () => {
+  it('renders bold, italic and links, and leaves delimiters as written', () => {
+    const html = emailSignatureHtml('--\n**Seth Curia**\n*Digital EA*\n[Moonray](https://example.com/a_b*c*?x=1&y=2)');
+    expect(html).toContain('--<br>');
+    expect(html).toContain('<strong>Seth Curia</strong>');
+    expect(html).toContain('<em>Digital EA</em>');
+    expect(html).toContain('<a href="https://example.com/a_b*c*?x=1&amp;y=2">Moonray</a>');
+  });
+
+  it('does not link other schemes or let markup through', () => {
+    const html = emailSignatureHtml('[x](javascript:alert(1)) <script>');
+    expect(html).not.toContain('<a ');
+    expect(html).not.toContain('<script>');
+  });
+
+  it('adds the logo only for a usable https address', () => {
+    expect(emailSignatureHtml('Seth', 'https://example.com/logo.png')).toContain('<img src="https://example.com/logo.png"');
+    for (const bad of ['http://example.com/l.png', 'https://example.com/a b.png', 'https://x.com/"onerror="y', 'logo.png', '']) {
+      expect(emailSignatureHtml('Seth', bad)).not.toContain('<img');
+    }
+    expect(emailSignatureHtml(undefined, 'https://example.com/logo.png')).toBe('');
+  });
+
+  it('recognises a body already signed with the link text', () => {
+    expect(bodyEndsWithSignature('Hello\n\nSeth\nMoonray', 'Seth\n[Moonray](https://example.com)')).toBe(true);
   });
 });

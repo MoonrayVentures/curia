@@ -9,6 +9,8 @@ export interface OfficeIdentity {
     name: string;
     title: string;
     emailSignature: string;
+    /** Public https address of an image shown under the signature. Absent or empty means none. */
+    signatureLogoUrl?: string;
   };
   tone: {
     /**

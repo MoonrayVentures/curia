@@ -22,6 +22,7 @@ import { type OfficeIdentity, type OfficeIdentityVersion, TONE_STYLE_MAX_LENGTH 
 import { DEFAULT_OFFICE_IDENTITY } from './defaults.js';
 import { LEGACY_TONE_KEYS, LEGACY_TOP_LEVEL_KEYS, normalizeIdentity } from './normalize.js';
 import { lengthSectionLines } from './length.js';
+import { isSignatureLogoUrl } from '../channels/email/signature.js';
 
 /**
  * Fixed, code-owned lines of the identity block. No style text can talk the model out of
@@ -70,6 +71,9 @@ function buildDiffSummary(prevRaw: OfficeIdentity, nextRaw: OfficeIdentity): str
   }
   if (prev.assistant.emailSignature !== next.assistant.emailSignature) {
     changes.push('email_signature updated');
+  }
+  if ((prev.assistant.signatureLogoUrl ?? '') !== (next.assistant.signatureLogoUrl ?? '')) {
+    changes.push('signature_logo updated');
   }
   // The style is free text, possibly long: say it changed, not what it says.
   if (prev.tone.style !== next.tone.style) {
@@ -406,6 +410,10 @@ export class OfficeIdentityService {
   protected validateIdentity(config: OfficeIdentity): void {
     if (!config.assistant?.name) {
       throw new Error('Office identity requires assistant.name');
+    }
+    const logo: unknown = config.assistant.signatureLogoUrl;
+    if (logo !== undefined && logo !== '' && !isSignatureLogoUrl(logo)) {
+      throw new Error('assistant.signatureLogoUrl must be a full https:// address of an image, without spaces or quotes');
     }
     // Legacy fields mean a stale client: fail loudly rather than silently dropping them.
     const legacyTop = LEGACY_TOP_LEVEL_KEYS.filter(k => Object.hasOwn(config, k));

@@ -141,6 +141,8 @@ export interface AgentPersona {
   /** Full email signature block. If not set, skills should construct a
    *  default from displayName + title. */
   emailSignature?: string;
+  /** Image shown under the signature in HTML email. */
+  signatureLogoUrl?: string;
 }
 
 /**

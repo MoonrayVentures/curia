@@ -106,6 +106,7 @@ function PersonalitySection() {
           name: identity.assistant.name.trim(),
           title: identity.assistant.title.trim(),
           emailSignature: identity.assistant.emailSignature.trim(),
+          signatureLogoUrl: identity.assistant.signatureLogoUrl?.trim() ?? '',
         },
         tone: {
           style: identity.tone.style.trim(),
@@ -156,6 +157,7 @@ function PersonalitySection() {
     identity.assistant.name.trim() !== savedIdentity.assistant.name.trim()
     || identity.assistant.title.trim() !== savedIdentity.assistant.title.trim()
     || identity.assistant.emailSignature.trim() !== savedIdentity.assistant.emailSignature.trim()
+    || (identity.assistant.signatureLogoUrl ?? '').trim() !== (savedIdentity.assistant.signatureLogoUrl ?? '').trim()
     || JSON.stringify(identity.tone) !== JSON.stringify(savedIdentity.tone);
 
   return (
@@ -209,6 +211,25 @@ function PersonalitySection() {
                 assistant: { ...identity.assistant, emailSignature: e.target.value },
               })}
             />
+            <p className="settings-muted-hint">
+              Format with **bold**, *italic* and [link text](https://example.com).
+            </p>
+          </div>
+          <div className="wizard-field">
+            <label htmlFor="asst-signature-logo">Signature logo (image address)</label>
+            <input
+              id="asst-signature-logo"
+              type="url"
+              placeholder="https://example.com/logo.png"
+              value={identity.assistant.signatureLogoUrl ?? ''}
+              onChange={e => setIdentity({
+                ...identity,
+                assistant: { ...identity.assistant, signatureLogoUrl: e.target.value },
+              })}
+            />
+            <p className="settings-muted-hint">
+              Optional. A PNG or JPG anyone can open, shown under the signature.
+            </p>
           </div>
 
           <ToneStyleField
