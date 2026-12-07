@@ -3986,7 +3986,7 @@ describe('hasTransientErrorSignal (#1380)', () => {
 describe('OutboundGateway — principal mailbox and email signature', () => {
   const PERSONA = { displayName: 'Alex Curia', title: 'Digital EA', emailSignature: '--\nAlex Curia\nDigital EA' };
 
-  function makeGateway(opts: { persona?: typeof PERSONA; accounts?: Array<[string, string]> } = {}) {
+  function makeGateway(opts: { persona?: typeof PERSONA & { signatureLogoUrl?: string }; accounts?: Array<[string, string]> } = {}) {
     const mocks = createMocks();
     const nylasClient = {
       ...(mocks.nylasClient as unknown as Record<string, unknown>),
