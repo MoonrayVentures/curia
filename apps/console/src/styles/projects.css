@@ -139,3 +139,18 @@ a.ven-node-name:focus-visible { outline: 2px solid var(--app-primary); outline-o
 .pf-table tr.pf-off td, .pf-table tr.pf-off th { background: color-mix(in srgb, var(--app-amber) 12%, transparent); }
 .pf-year { width: auto; }
 
+
+/* Contacts → Organizations (ADR-103): one aligned row per email domain, in a list that scrolls. */
+.org-page { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.org-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 260px) minmax(0, 200px); align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--app-border); }
+.org-row .bud-input { width: 100%; }
+.org-who { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .org-row { grid-template-columns: auto minmax(0, 1fr); }
+  .org-row > .bud-input { grid-column: 2; }
+}
+
+/* A project's Contacts tab (ADR-103): name, role, then one button, in line. */
+.pc-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 90px; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--app-border); }
+.pc-row .bud-input { width: 100%; }
+.pc-last { grid-column: 3; justify-self: end; }

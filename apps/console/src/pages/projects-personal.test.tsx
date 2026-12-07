@@ -43,7 +43,7 @@ const tabs = () => [...host.querySelectorAll('a.ven-tab')].map(a => a.textConten
 describe('a personal project', () => {
   it('shows only its Scorecard, Issues, To-dos, Files and Email tabs', async () => {
     await show(<ProjectsShell active="scorecard" nodeId="me" client={{ loadNodes }}><p>the scorecard</p></ProjectsShell>);
-    expect(tabs()).toEqual(['Businesses', 'Data', 'Scorecard', 'To-dos', 'Issues', 'Files', 'Email']);
+    expect(tabs()).toEqual(['Businesses', 'Data', 'Scorecard', 'To-dos', 'Issues', 'Files', 'Email', 'Contacts']);
     expect(host.textContent).toContain('the scorecard');
   });
 
@@ -59,7 +59,7 @@ describe('a personal project', () => {
 
   it('leaves a business with every tab', async () => {
     await show(<ProjectsShell active="vision" nodeId="shop" client={{ loadNodes }}><p>the vision</p></ProjectsShell>);
-    expect(tabs()).toEqual(['Businesses', 'Data', 'Vision', 'Pro forma', 'Scorecard', 'Rocks', 'To-dos', 'Issues', 'Meeting', 'Files', 'Email']);
+    expect(tabs()).toEqual(['Businesses', 'Data', 'Vision', 'Pro forma', 'Scorecard', 'Rocks', 'To-dos', 'Issues', 'Meeting', 'Files', 'Email', 'Contacts']);
     expect(host.textContent).toContain('the vision');
   });
 

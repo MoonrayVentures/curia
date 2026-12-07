@@ -28,6 +28,7 @@ const CONTACT_REFERENCES_HANDLED_BY_MERGE: Record<string, string> = {
   'contact_dedup_exclusions.contact_a_id': 'reattachDedupExclusions',
   'contact_dedup_exclusions.contact_b_id': 'reattachDedupExclusions',
   'contact_calendars.contact_id': 'reattachContactReferences',
+  'project_contacts.contact_id': 'reattachContactReferences',
   'grant_recommendations.contact_id': 'reattachContactReferences',
   'conversation_resolved_entities.contact_id': 'reattachContactReferences',
   'tasks.waiting_on_contact_id': 'reattachContactReferences',
