@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Attachment reading** — Word, Excel, PowerPoint and scanned PDFs can now be read.
 - **Project Contacts tab** — add people to projects, with roles. (ADR-103)
 - **Organizations review** — name contacts' companies and assign them to projects by domain. (ADR-103)
 - **Signature image upload** — paste, drop or choose a GIF, PNG or JPEG.
