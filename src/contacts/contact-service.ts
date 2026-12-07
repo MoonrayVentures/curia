@@ -136,6 +136,8 @@ export interface MergedContactRow {
 export const CONTACT_REFERENCE_KEYS = [
   'contact_calendars',
   'contact_calendars_demoted',
+  'project_contacts',
+  'project_contacts_dropped',
   'grant_recommendations',
   'grant_recommendations_dropped',
   'conversation_resolved_entities',
@@ -3287,6 +3289,16 @@ class PostgresContactBackend implements ContactServiceBackend {
     );
     counts.contact_calendars = await run(
       `UPDATE contact_calendars SET contact_id = $2, updated_at = now() WHERE contact_id = $1`,
+    );
+
+    // project_contacts (ADR-103) — PK (project_id, contact_id). The survivor's row for a project wins.
+    counts.project_contacts_dropped = await run(
+      `DELETE FROM project_contacts s
+       WHERE s.contact_id = $1
+         AND EXISTS (SELECT 1 FROM project_contacts p WHERE p.contact_id = $2 AND p.project_id = s.project_id)`,
+    );
+    counts.project_contacts = await run(
+      `UPDATE project_contacts SET contact_id = $2 WHERE contact_id = $1`,
     );
 
     // grant_recommendations — UNIQUE (contact_id, permission). The survivor's row for a

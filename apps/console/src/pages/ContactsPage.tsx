@@ -6,6 +6,7 @@ import { apiFetch } from '../api.js';
 import { useTheme } from '../hooks/useTheme.js';
 import { buildContactViewFields, kgNodeHref, formatDateTime } from './contacts-utils.js';
 import SourcesDrawer from './SourcesDrawer.js';
+import { Link } from '@tanstack/react-router';
 import {
   LINKABLE_CHANNEL_IDENTITIES,
   type LinkableChannelIdentity,
@@ -1111,6 +1112,9 @@ export default function ContactsPage() {
             >
               Sources
             </button>
+            <Link to="/contacts/organizations" className="btn btn-secondary btn-sm">
+              Organizations
+            </Link>
             <button
               className="btn btn-primary btn-sm"
               onClick={() => { setSelected(null); setDrawerMode('create'); }}

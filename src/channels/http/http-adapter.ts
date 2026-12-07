@@ -71,6 +71,8 @@ import { chatRoutes } from './routes/chat.js';
 import { legacyKgAliasRoutes } from './routes/legacy-kg-aliases.js';
 import { documentsRoutes } from './routes/documents.js';
 import { identityRoutes } from './routes/identity.js';
+import { projectContactRoutes } from './routes/project-contacts.js';
+import { ProjectContactsRepo } from '../../project-contacts/repo.js';
 import { executiveRoutes } from './routes/executive.js';
 import { autonomyRoutes } from './routes/autonomy.js';
 import { historyRoutes } from './routes/history.js';
@@ -770,6 +772,14 @@ export class HttpAdapter implements Channel {
       // Goals, rocks and their tasks make manual-only tasks through the task repository (ADR-087).
       // Files the owner attaches in the web chat (a business plan, a pro forma): kept 7 days unless filed to a business.
       await this.app.register(chatFileRoutes, { logger, files: new ChatFileStore(pool, logger), webAppBootstrapSecret, sessions });
+      // Contacts on projects, and naming the organizations behind their email domains (ADR-103).
+      await this.app.register(projectContactRoutes, {
+        logger,
+        repo: new ProjectContactsRepo(pool, this.config.contactService),
+        llm: this.config.infraLlmService?.scoped({ toolName: 'contact-organizations' }),
+        webAppBootstrapSecret,
+        sessions,
+      });
       // A business's own files, on its Files tab (ADR-097).
       await this.app.register(ventureFileRoutes, { logger, files: new VentureFileStore(pool), webAppBootstrapSecret, sessions });
       // A business's pro forma: assumptions, the three statements built from them, and the workbook (ADR-099).
