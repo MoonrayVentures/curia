@@ -1536,6 +1536,7 @@ async function main(): Promise<void> {
     displayName: officeIdentity.assistant.name,
     title: officeIdentity.assistant.title,
     emailSignature: officeIdentity.assistant.emailSignature || undefined,
+    signatureLogoUrl: officeIdentity.assistant.signatureLogoUrl || undefined,
   };
   logger.info({ displayName: agentPersona.displayName, title: agentPersona.title }, 'Agent persona loaded from office identity service');
 
@@ -1550,6 +1551,7 @@ async function main(): Promise<void> {
       agentPersona.displayName = updated.assistant.name;
       agentPersona.title = updated.assistant.title;
       agentPersona.emailSignature = updated.assistant.emailSignature || undefined;
+      agentPersona.signatureLogoUrl = updated.assistant.signatureLogoUrl || undefined;
       logger.info({ displayName: agentPersona.displayName }, 'Agent persona updated from identity hot-reload');
     }
   });

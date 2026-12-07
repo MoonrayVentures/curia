@@ -17,9 +17,17 @@ export function emailSignatureText(persona: AgentPersona | undefined): string | 
   return fallback || undefined;
 }
 
+/** A `[label](address)` link, for the addresses a signature may link to. */
+const LINK_PATTERN = /\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g;
+
+/** The text with each link reduced to its label, as a reader of the email sees it. */
+function linkLabels(text: string): string {
+  return text.replace(LINK_PATTERN, '$1');
+}
+
 /** Lowercased words of the text, ignoring a `--` delimiter line and markdown emphasis. */
 function signatureWords(text: string): string {
-  return text
+  return linkLabels(text)
     .split('\n')
     .map(line => line.trim())
     .filter(line => line !== '' && !/^-{2,}$/.test(line))
@@ -41,7 +49,7 @@ export function bodyEndsWithSignature(body: string, signature: string): boolean 
 
 /** A sign-off line, lowercased, without emphasis, a leading dash or trailing punctuation. */
 function signOffText(line: string): string {
-  return line
+  return linkLabels(line)
     .replace(/[*_]/g, '')
     .trim()
     .replace(/^[-–—~]+\s*/, '')
@@ -105,13 +113,50 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Bold and italic on already-escaped text. Underscores and lone asterisks stay as written. */
+function emphasis(escaped: string): string {
+  return escaped
+    .replace(/\*\*(?=\S)([^*\n]*[^*\s])\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(?=\S)([^*\n]*[^*\s])\*/g, '<em>$1</em>');
+}
+
+/** One signature line as HTML. Link addresses are set aside so emphasis cannot rewrite them. */
+function signatureLineHtml(line: string): string {
+  // split() with two capture groups yields: text, label, address, text, label, address, …, text
+  const parts = line.split(LINK_PATTERN);
+  let html = '';
+  for (let i = 0; i < parts.length; i += 3) {
+    html += emphasis(escapeHtml(parts[i]!));
+    const label = parts[i + 1];
+    const address = parts[i + 2];
+    if (label !== undefined && address !== undefined) {
+      html += `<a href="${escapeHtml(address)}">${emphasis(escapeHtml(label))}</a>`;
+    }
+  }
+  return html;
+}
+
+/** True for an address that can be put in an email as the signature's image. */
+export function isSignatureLogoUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 500 || /[\s"'<>]/.test(value)) return false;
+  return URL.canParse(value) && new URL(value).protocol === 'https:';
+}
+
+/** The width the logo is shown at. Outlook ignores CSS widths, so it is also an attribute. */
+const LOGO_WIDTH_PX = 160;
+
 /**
- * The signature as HTML, styled like the body. Plain text, not markdown: a signature
- * line such as `---` or `*Title*` is shown as written. Empty when there is none.
+ * The signature as HTML, styled like the body, with `**bold**`, `*italic*` and
+ * `[label](https://…)` links, and the logo under it when one is set. Lines are otherwise
+ * shown as written, so a `---` delimiter stays. Empty when there is no signature.
  */
-export function emailSignatureHtml(signature: string | undefined): string {
+export function emailSignatureHtml(signature: string | undefined, logoUrl?: string): string {
   const text = signature?.trim();
   if (!text) return '';
-  const lines = text.split(/\r?\n/).map(line => escapeHtml(line.trimEnd()));
-  return `\n<div style="${EMAIL_WRAPPER_STYLE}">\n<p>${lines.join('<br>\n')}</p>\n</div>`;
+  const lines = text.split(/\r?\n/).map(line => signatureLineHtml(line.trimEnd()));
+  const logo = isSignatureLogoUrl(logoUrl)
+    ? `\n<p><img src="${escapeHtml(logoUrl)}" alt="Logo" width="${LOGO_WIDTH_PX}" `
+      + `style="display:block;border:0;width:${LOGO_WIDTH_PX}px;height:auto"></p>`
+    : '';
+  return `\n<div style="${EMAIL_WRAPPER_STYLE}">\n<p>${lines.join('<br>\n')}</p>${logo}\n</div>`;
 }

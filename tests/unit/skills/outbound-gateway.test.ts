@@ -3986,7 +3986,7 @@ describe('hasTransientErrorSignal (#1380)', () => {
 describe('OutboundGateway — principal mailbox and email signature', () => {
   const PERSONA = { displayName: 'Alex Curia', title: 'Digital EA', emailSignature: '--\nAlex Curia\nDigital EA' };
 
-  function makeGateway(opts: { persona?: typeof PERSONA; accounts?: Array<[string, string]> } = {}) {
+  function makeGateway(opts: { persona?: typeof PERSONA & { signatureLogoUrl?: string }; accounts?: Array<[string, string]> } = {}) {
     const mocks = createMocks();
     const nylasClient = {
       ...(mocks.nylasClient as unknown as Record<string, unknown>),
@@ -4040,19 +4040,27 @@ describe('OutboundGateway — principal mailbox and email signature', () => {
     expect(gateway.isPrincipalMailbox('joseph')).toBe(false);
   });
 
-  it('signs a sent email after the body, as plain escaped text, and before the quote', async () => {
+  it('signs a sent email after the body, escaped and formatted, and before the quote', async () => {
     const { gateway, mocks, sentHtml } = makeGateway({
       persona: { ...PERSONA, emailSignature: 'Alex <Curia>\n*Digital EA*' },
     });
     const result = await gateway.send(email({ htmlQuote: '<blockquote>earlier</blockquote>' }));
     expect(result.success).toBe(true);
     const html = sentHtml();
-    expect(html).toContain('Alex &lt;Curia&gt;<br>\n*Digital EA*');
+    expect(html).toContain('Alex &lt;Curia&gt;<br>\n<em>Digital EA</em>');
     expect(html.indexOf('Tuesday at 10')).toBeLessThan(html.indexOf('Alex &lt;Curia&gt;'));
     expect(html.indexOf('Alex &lt;Curia&gt;')).toBeLessThan(html.indexOf('<blockquote>earlier'));
     // The filter checks only what the agent wrote.
     const checked = (mocks.contentFilter.check as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { content: string };
     expect(checked.content).toBe('Tuesday at 10 works.');
+  });
+
+  it('puts the signature logo in the sent email', async () => {
+    const { gateway, sentHtml } = makeGateway({
+      persona: { ...PERSONA, signatureLogoUrl: 'https://example.com/logo.png' },
+    });
+    await gateway.send(email());
+    expect(sentHtml()).toContain('<img src="https://example.com/logo.png"');
   });
 
   it('builds the signature from name and title when none is set', async () => {

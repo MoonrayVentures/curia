@@ -33,7 +33,7 @@ export interface WizardState {
 // Local mirror of the OfficeIdentity shape from the backend identity API.
 // Kept in-app to avoid importing from src/ (different package).
 export interface LocalIdentity {
-  assistant: { name: string; title: string; emailSignature: string };
+  assistant: { name: string; title: string; emailSignature: string; signatureLogoUrl?: string };
   tone: { style: string; verbosity: number };
   behavioralPreferences: string[];
   constraints: string[];
@@ -238,6 +238,8 @@ export function buildIdentityPayload(
       name: state.name.trim(),
       title: state.title.trim(),
       emailSignature: state.signature.trim(),
+      // The wizard does not ask for a logo, so a re-run keeps the saved one.
+      signatureLogoUrl: existing.assistant.signatureLogoUrl,
     },
     tone: {
       style: state.toneStyle.trim(),

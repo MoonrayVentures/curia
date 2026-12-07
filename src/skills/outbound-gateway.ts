@@ -4447,7 +4447,7 @@ export class OutboundGateway {
 
     // htmlQuote is appended after conversion so it is not re-escaped by markdownToHtml.
     const htmlBody = markdownToHtml(request.body, { wrap: true })
-      + emailSignatureHtml(request.signature)
+      + emailSignatureHtml(request.signature, this.agentPersona?.signatureLogoUrl)
       + (request.htmlQuote ?? '');
 
     let attachments: AttachmentContent[] | undefined;
@@ -4507,7 +4507,7 @@ export class OutboundGateway {
     // converter is not silently misattributed as "Nylas send failed" in logs.
     // htmlQuote is appended after conversion so it is not re-escaped by markdownToHtml.
     const htmlBody = markdownToHtml(request.body, { wrap: true })
-      + emailSignatureHtml(request.signature)
+      + emailSignatureHtml(request.signature, this.agentPersona?.signatureLogoUrl)
       + (request.htmlQuote ?? '');
 
     let attachments: AttachmentContent[] | undefined;

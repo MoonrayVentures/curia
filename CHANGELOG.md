@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Email signature** — bold, italic, links and a logo, set under Settings → Personality.
 - **Mailbox registry** — mailboxes link to projects with send mode, reply-from and inbound handling; unused so far. (ADR-102)
 - **Mailbox registry seeding** — phone, EA and ceo-inbox mailboxes are registered at boot; triage reads its list from it. (ADR-102)
 - **Project Email tab** — connect mailboxes to projects and set sender, sending and answering. (ADR-102)

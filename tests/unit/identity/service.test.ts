@@ -162,3 +162,19 @@ describe('OfficeIdentityService.history (#2143)', () => {
     expect(version!.config).not.toHaveProperty('decisionStyle');
   });
 });
+
+describe('OfficeIdentityService signature logo', () => {
+  const withLogo = (signatureLogoUrl: unknown) => ({ ...IDENTITY, assistant: { ...IDENTITY.assistant, signatureLogoUrl } });
+
+  it('accepts no logo, an empty one and an https address', async () => {
+    expect(await validationError(IDENTITY)).toBeUndefined();
+    expect(await validationError(withLogo(''))).toBeUndefined();
+    expect(await validationError(withLogo('https://example.com/logo.png'))).toBeUndefined();
+  });
+
+  it('refuses anything else', async () => {
+    for (const bad of ['http://example.com/logo.png', 'logo.png', 'https://example.com/a b.png', 5]) {
+      expect(await validationError(withLogo(bad))).toContain('signatureLogoUrl');
+    }
+  });
+});
