@@ -20,10 +20,13 @@ async function paste(file: File) {
   await act(async () => { root!.render(<SignatureImageField value="" onChange={onChange} />); });
   const event = new Event('paste', { bubbles: true, cancelable: true });
   Object.defineProperty(event, 'clipboardData', { value: { files: [file] } });
-  await act(async () => {
-    host.querySelector('input[type="url"]')!.dispatchEvent(event);
-    await new Promise(resolve => setTimeout(resolve, 20));
-  });
+  await act(async () => { host.querySelector('input[type="url"]')!.dispatchEvent(event); });
+  // Reading the file and uploading it are asynchronous, and React shows nothing until act() returns:
+  // so wait in short acts for the outcome, not for one fixed time.
+  const status = () => host.querySelector('[role="status"]')!.textContent ?? '';
+  for (let tries = 0; tries < 200 && /Optional|Uploading/.test(status()); tries += 1) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  }
   return { host, onChange, fetchMock };
 }
 

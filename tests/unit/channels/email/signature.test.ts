@@ -77,3 +77,24 @@ describe('formatted signature', () => {
     expect(bodyEndsWithSignature('Hello\n\nSeth\nMoonray', 'Seth\n[Moonray](https://example.com)')).toBe(true);
   });
 });
+
+describe('signature image layout', () => {
+  const IMAGE = 'https://example.com/moon.gif';
+
+  it('puts the image left of the text, with the delimiter above both', () => {
+    const html = emailSignatureHtml('--\n**Seth Curia**\nMoonray Ventures', IMAGE);
+    const at = (part: string) => html.indexOf(part);
+    expect(at('<p>--</p>')).toBeGreaterThan(-1);
+    expect(at('<p>--</p>')).toBeLessThan(at('<table'));
+    expect(at('<img')).toBeLessThan(at('<strong>Seth Curia</strong><br>\nMoonray Ventures</td>'));
+    expect(html).toContain('width="80"');
+  });
+
+  it('adds no delimiter of its own', () => {
+    expect(emailSignatureHtml('Seth', IMAGE)).not.toContain('<p>');
+  });
+
+  it('stays a plain paragraph without an image', () => {
+    expect(emailSignatureHtml('Seth\nMoonray')).not.toContain('<table');
+  });
+});

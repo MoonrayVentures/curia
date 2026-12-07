@@ -142,21 +142,34 @@ export function isSignatureLogoUrl(value: unknown): value is string {
   return URL.canParse(value) && new URL(value).protocol === 'https:';
 }
 
-/** The width the logo is shown at. Outlook ignores CSS widths, so it is also an attribute. */
-const LOGO_WIDTH_PX = 160;
+/** The width the image is shown at. Outlook ignores CSS widths, so it is also an attribute. */
+const IMAGE_WIDTH_PX = 80;
+/** The colour of the text beside an image. */
+const BESIDE_IMAGE_COLOR = '#1f3461';
 
 /**
- * The signature as HTML, styled like the body, with `**bold**`, `*italic*` and
- * `[label](https://…)` links, and the logo under it when one is set. Lines are otherwise
- * shown as written, so a `---` delimiter stays. Empty when there is no signature.
+ * The signature as HTML, with `**bold**`, `*italic*` and `[label](https://…)` links. With an
+ * image set, the image sits on the left and the text beside it, centred on its height; a
+ * leading `--` delimiter stays above both. Lines are otherwise shown as written. Empty when
+ * there is no signature.
  */
-export function emailSignatureHtml(signature: string | undefined, logoUrl?: string): string {
+export function emailSignatureHtml(signature: string | undefined, imageUrl?: string): string {
   const text = signature?.trim();
   if (!text) return '';
-  const lines = text.split(/\r?\n/).map(line => signatureLineHtml(line.trimEnd()));
-  const logo = isSignatureLogoUrl(logoUrl)
-    ? `\n<p><img src="${escapeHtml(logoUrl)}" alt="Logo" width="${LOGO_WIDTH_PX}" `
-      + `style="display:block;border:0;width:${LOGO_WIDTH_PX}px;height:auto"></p>`
-    : '';
-  return `\n<div style="${EMAIL_WRAPPER_STYLE}">\n<p>${lines.join('<br>\n')}</p>${logo}\n</div>`;
+  const lines = text.split(/\r?\n/).map(line => line.trimEnd());
+  const asHtml = (part: string[]) => part.map(signatureLineHtml).join('<br>\n');
+  const wrap = (inner: string) => `\n<div style="${EMAIL_WRAPPER_STYLE}">\n${inner}\n</div>`;
+  if (!isSignatureLogoUrl(imageUrl)) return wrap(`<p>${asHtml(lines)}</p>`);
+
+  const delimited = /^-{2,}$/.test(lines[0]!);
+  const beside = delimited ? lines.slice(1) : lines;
+  // A table, because mail clients (Outlook above all) do not lay out flex or floats reliably.
+  return wrap(
+    (delimited ? `<p>${asHtml(lines.slice(0, 1))}</p>\n` : '')
+    + '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">\n<tr>\n'
+    + `<td style="vertical-align:middle;padding:0 20px 0 0"><img src="${escapeHtml(imageUrl)}" alt="Logo" `
+    + `width="${IMAGE_WIDTH_PX}" style="display:block;border:0;width:${IMAGE_WIDTH_PX}px;height:auto"></td>\n`
+    + `<td style="vertical-align:middle;color:${BESIDE_IMAGE_COLOR};line-height:1.5">${asHtml(beside)}</td>\n`
+    + '</tr>\n</table>',
+  );
 }
