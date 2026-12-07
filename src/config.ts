@@ -960,6 +960,11 @@ export interface YamlConfig {
     identityProviderDomains?: string[];
   };
 
+  /** Meeting notes: send a Nylas notetaker to calls the assistant is invited to (ADR-104). */
+  notetaker?: {
+    enabled?: boolean;
+  };
+
   /** Meeting debrief agent configuration (spec §17-meeting-debrief.md). */
   debrief?: {
     /** Channel for debrief prompts. Default: 'signal'. */

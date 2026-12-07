@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Meeting notes** — invite the assistant to a video call; receive summary and actions. (ADR-104)
 - **Project contacts in the knowledge graph** — assignments, roles and removals now appear there too.
 - **Project Contacts tab** — add people to projects, with roles. (ADR-103)
 - **Organizations review** — name contacts' companies and assign them to projects by domain. (ADR-103)

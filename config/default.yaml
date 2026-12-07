@@ -246,6 +246,12 @@ verification:
   # by setting this list (the setting replaces the default, so repeat these entries).
   identityProviderDomains: [b2clogin.com, ciamlogin.com, microsoftonline.com, okta.com, auth0.com, onelogin.com, pingidentity.com, pingone.com, duosecurity.com]
 
+# Meeting notes (ADR-104). When the assistant is invited to a Meet, Zoom or Teams call that the principal is also on,
+# a Nylas Notetaker joins, records the audio, and the summary and action items are emailed to the principal.
+# Nylas bills per recorded hour.
+notetaker:
+  enabled: true
+
 # Meeting debrief agent configuration (spec §17-meeting-debrief.md).
 # Controls the proactive debrief prompt sent after external meetings end.
 # The agent itself is defined in agents/meeting-debrief.yaml.
