@@ -58,6 +58,18 @@ function fakeSecrets(values: Record<string, string>): SecretsService {
 }
 
 describe('applyVaultSecrets', () => {
+  it.each([
+    ['eu', 'https://api.eu.nylas.com'],
+    [' EU ', 'https://api.eu.nylas.com'],
+    ['us', 'https://api.us.nylas.com'],
+    [undefined, 'https://api.us.nylas.com'],
+    ['mars', undefined],
+  ])('points Nylas at the host for region %s', async (region, expected) => {
+    const config = baseConfig();
+    await applyVaultSecrets(config, fakeSecrets(region === undefined ? {} : { nylas_region: region }), logger);
+    expect(config.nylasApiUri).toBe(expected);
+  });
+
   it('overwrites config secret fields from the vault', async () => {
     const config = baseConfig();
     const secrets = fakeSecrets({

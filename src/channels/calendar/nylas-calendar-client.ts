@@ -285,8 +285,8 @@ export class NylasCalendarClient {
   private readonly grantId: string;
   private readonly log: Logger;
 
-  constructor(apiKey: string, grantId: string, logger: Logger) {
-    this.nylas = new NylasSDK({ apiKey });
+  constructor(apiKey: string, grantId: string, logger: Logger, apiUri?: string) {
+    this.nylas = new NylasSDK({ apiKey, ...(apiUri === undefined ? {} : { apiUri }) });
     this.grantId = grantId;
     this.log = logger.child({ component: 'nylas-calendar-client' });
   }

@@ -29,8 +29,9 @@ export class NylasPrincipalMailbox implements PrincipalMailbox {
     grantId: string,
     logger: Logger,
     private readonly timeoutMs = LOOKUP_TIMEOUT_MS,
+    apiUri?: string,
   ) {
-    this.client = new NylasClient(apiKey, grantId, logger, timeoutMs);
+    this.client = new NylasClient(apiKey, grantId, logger, timeoutMs, apiUri);
   }
 
   async hasSentTo(address: string): Promise<boolean> {

@@ -51,6 +51,8 @@ export interface Config {
   appOrigin: string | undefined;
   timezone: string;
   nylasApiKey: string | undefined;
+  /** API host for the Nylas application's region (vault `nylas_region`). Unset means the SDK default, US. */
+  nylasApiUri?: string;
   nylasGrantId: string | undefined;
   nylasPollingIntervalMs: number;
   nylasSelfEmail: string;

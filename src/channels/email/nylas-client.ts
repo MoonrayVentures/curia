@@ -275,9 +275,10 @@ export class NylasClient {
    * `timeoutMs` caps every request this client makes (the SDK default is 90s). The SDK
    * config takes seconds. Leave it unset for the long-lived channel clients.
    */
-  constructor(apiKey: string, grantId: string, logger: Logger, timeoutMs?: number) {
+  constructor(apiKey: string, grantId: string, logger: Logger, timeoutMs?: number, apiUri?: string) {
     this.nylas = new NylasSDK({
       apiKey,
+      ...(apiUri === undefined ? {} : { apiUri }),
       ...(timeoutMs === undefined ? {} : { timeout: timeoutMs / 1000 }),
     });
     this.grantId = grantId;
