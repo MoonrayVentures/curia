@@ -8,7 +8,7 @@ import type { MemoryValidator } from './validation.js';
 import type { Logger } from '../logger.js';
 import { maxSensitivity } from './sensitivity.js';
 import type { SensitivityClassifier } from './sensitivity.js';
-import type {
+import type { DecayClass,
   KgNode,
   KgEdge,
   NodeType,
@@ -42,6 +42,8 @@ export interface CreateEntityOptions {
   sensitivity?: Sensitivity;
   // Optional category hint for the classifier (e.g. 'financial').
   sensitivityCategory?: string;
+  // How the node ages. Omit for the store default ('slow_decay').
+  decayClass?: DecayClass;
 }
 
 export interface StoreFactResult {
@@ -162,6 +164,7 @@ export class EntityMemory {
       source: options.source,
       confidence: options.confidence ?? 0.7,
       sensitivity,
+      decayClass: options.decayClass,
     });
     return { entity: node, created };
   }
@@ -1047,8 +1050,10 @@ export class EntityMemory {
     properties: Record<string, unknown>,
     source: string,
     confidence: number,
+    decayClass?: DecayClass,
   ): Promise<{ edge: KgEdge; created: boolean }> {
     return this.store.upsertEdge({
+      decayClass,
       sourceNodeId: sourceId,
       targetNodeId: targetId,
       type: edgeType,

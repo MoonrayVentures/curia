@@ -25,12 +25,14 @@ export interface ProjectContactRouteOptions {
   repo: ProjectContactsRepo;
   llm?: Pick<InfraLlm, 'extract'>;
   homepage?: (domain: string) => Promise<Homepage | undefined>;
+  /** Called after membership changes, to bring the knowledge graph up to date. */
+  changed?: () => void;
   webAppBootstrapSecret: string | undefined;
   sessions: SessionStore;
 }
 
 export async function projectContactRoutes(app: FastifyInstance, options: ProjectContactRouteOptions): Promise<void> {
-  const { logger, repo, llm, homepage = fetchHomepage, webAppBootstrapSecret, sessions } = options;
+  const { logger, repo, llm, homepage = fetchHomepage, webAppBootstrapSecret, sessions, changed = () => {} } = options;
   const RATE = { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   // Each suggest call fetches websites and calls a model.
   const SUGGEST = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
@@ -74,7 +76,12 @@ export async function projectContactRoutes(app: FastifyInstance, options: Projec
     }
     try {
       return reply.send(await repo.apply(decisions));
-    } catch (err) { return fail(reply, err); }
+    } catch (err) {
+      return fail(reply, err);
+    } finally {
+      // A failure part way through still leaves the earlier rows applied.
+      changed();
+    }
   });
 
   type Params = { id: string; contactId: string };
@@ -103,6 +110,7 @@ export async function projectContactRoutes(app: FastifyInstance, options: Projec
     if (!role) return reply;
     try {
       await repo.add(id, body.contactId, role.role);
+      changed();
       return reply.send({ ok: true });
     } catch (err) { return fail(reply, err); }
   });
@@ -115,6 +123,7 @@ export async function projectContactRoutes(app: FastifyInstance, options: Projec
     if (!role) return reply;
     try {
       await repo.setRole(id, contactId, role.role);
+      changed();
       return reply.send({ ok: true });
     } catch (err) { return fail(reply, err); }
   });
@@ -125,6 +134,7 @@ export async function projectContactRoutes(app: FastifyInstance, options: Projec
     if (!isUuid(id) || !isUuid(contactId)) return bad(reply, 'Invalid project or contact id');
     try {
       await repo.remove(id, contactId);
+      changed();
       return reply.send({ ok: true });
     } catch (err) { return fail(reply, err); }
   });

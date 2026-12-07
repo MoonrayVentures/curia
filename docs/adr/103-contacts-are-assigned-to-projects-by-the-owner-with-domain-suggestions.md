@@ -13,7 +13,11 @@ fills, with suggestions to make that quick.
 ## Decision
 
 - Membership lives in `project_contacts`: many-to-many, with an optional role from a fixed list. The database is the
-  record; a knowledge graph copy, when added, mirrors it and is never edited on its own (as with ADR-039).
+  record; the knowledge graph mirrors it and is never edited on its own (as with ADR-039).
+- The mirror is one reconcile, run after each change and at startup: a `project` node per project with contacts, and a
+  permanent edge from each contact's node (`team` → `works_on`, `advisor` → `advises`, `investor` → `invested_in`,
+  otherwise `relates_to`, with the role on the edge). A contact without a node gets one (ADR-040). It removes only the
+  edges it wrote.
 - Only the owner writes it, from the console. Membership grants a contact no trust and changes no send permission.
 - Review is by company email domain: one decision names an organization and optionally a project for everyone there.
   Personal and shared mail hosts are left out.

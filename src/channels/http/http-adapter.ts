@@ -73,6 +73,7 @@ import { documentsRoutes } from './routes/documents.js';
 import { identityRoutes } from './routes/identity.js';
 import { projectContactRoutes } from './routes/project-contacts.js';
 import { ProjectContactsRepo } from '../../project-contacts/repo.js';
+import { ProjectGraphMirror } from '../../project-contacts/graph-mirror.js';
 import { executiveRoutes } from './routes/executive.js';
 import { autonomyRoutes } from './routes/autonomy.js';
 import { historyRoutes } from './routes/history.js';
@@ -773,7 +774,13 @@ export class HttpAdapter implements Channel {
       // Files the owner attaches in the web chat (a business plan, a pro forma): kept 7 days unless filed to a business.
       await this.app.register(chatFileRoutes, { logger, files: new ChatFileStore(pool, logger), webAppBootstrapSecret, sessions });
       // Contacts on projects, and naming the organizations behind their email domains (ADR-103).
+      const graphMirror = this.config.entityMemory
+        ? new ProjectGraphMirror(pool, this.config.entityMemory, this.config.contactService, logger)
+        : undefined;
+      // Catches up on assignments, renames and merges made since the last run.
+      graphMirror?.request();
       await this.app.register(projectContactRoutes, {
+        changed: () => graphMirror?.request(),
         logger,
         repo: new ProjectContactsRepo(pool, this.config.contactService),
         llm: this.config.infraLlmService?.scoped({ toolName: 'contact-organizations' }),
