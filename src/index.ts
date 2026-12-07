@@ -1061,7 +1061,7 @@ async function main(): Promise<void> {
     logger.warn('No email accounts resolved — email channel disabled. Add an account via the console (Settings → Channels → Email).');
   } else {
     for (const account of resolvedEmailAccounts) {
-      nylasClientMap.set(account.name, new NylasClient(config.nylasApiKey, account.nylasGrantId, logger));
+      nylasClientMap.set(account.name, new NylasClient(config.nylasApiKey, account.nylasGrantId, logger, undefined, config.nylasApiUri));
     }
     logger.info(
       { accounts: [...nylasClientMap.keys()] },
@@ -1227,7 +1227,7 @@ async function main(): Promise<void> {
     }
     principalNylasGrantId = principalCalendarGrant;
     if (principalCalendarGrant) {
-      nylasCalendarClient = new NylasCalendarClient(config.nylasApiKey, principalCalendarGrant, logger);
+      nylasCalendarClient = new NylasCalendarClient(config.nylasApiKey, principalCalendarGrant, logger, config.nylasApiUri);
       logger.info('Nylas calendar client initialized (bound to the principal\'s Nylas grant)');
     } else if (!grantReadFailed) {
       // Genuine absence (the read-failure path logged its own error above).
@@ -3284,7 +3284,7 @@ async function main(): Promise<void> {
             principalEmails: () =>
               principalIdentities.filter((id) => id.channel === 'email').map((id) => id.channelIdentifier),
             mailbox: config.nylasApiKey && principalNylasGrantId
-              ? new NylasPrincipalMailbox(config.nylasApiKey, principalNylasGrantId, logger)
+              ? new NylasPrincipalMailbox(config.nylasApiKey, principalNylasGrantId, logger, undefined, config.nylasApiUri)
               : undefined,
             logger,
           }),

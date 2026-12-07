@@ -64,6 +64,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Fixed
 
+- **Email in the EU region** — email channel and calendar now use your Nylas region.
 - **Project tests** — each file uses its own names, ending random CI failures.
 - **Projects chat** — shows businesses by name; the page note with the business id is hidden.
 - **Pro forma from chat** — the Project Manager builds one from figures agreed in chat, no spreadsheet needed.

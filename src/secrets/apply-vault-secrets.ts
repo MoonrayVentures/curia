@@ -9,6 +9,7 @@
 import type { Logger } from '../logger.js';
 import type { Config } from '../config.js';
 import type { SecretsService } from './secrets-service.js';
+import { NYLAS_REGIONS } from '../phone-inbox/nylas-mailbox.js';
 
 export async function applyVaultSecrets(
   config: Config,
@@ -27,6 +28,7 @@ export async function applyVaultSecrets(
     nylasApiKey,
     nylasGrantId,
     nylasSelfEmail,
+    nylasRegion,
   ] = await Promise.all([
     secrets.get('anthropic_api_key'),
     secrets.get('openai_api_key'),
@@ -39,6 +41,7 @@ export async function applyVaultSecrets(
     secrets.get('nylas_api_key'),
     secrets.get('nylas_grant_id'),
     secrets.get('nylas_self_email'),
+    secrets.get('nylas_region'),
   ]);
 
   // Normalize each vault value: trim surrounding whitespace (copy-paste artifacts) and
@@ -62,6 +65,13 @@ export async function applyVaultSecrets(
   config.apiToken = clean(apiToken);
   config.webAppBootstrapSecret = clean(webAppBootstrapSecret);
   config.nylasApiKey = clean(nylasApiKey);
+  // A Nylas API key only works on the host of the region its application lives in.
+  const region = clean(nylasRegion)?.toLowerCase() ?? 'us';
+  if (region === 'us' || region === 'eu') {
+    config.nylasApiUri = NYLAS_REGIONS[region];
+  } else {
+    logger.warn("nylas_region must be 'us' or 'eu'; the Nylas clients will use the US host");
+  }
   config.nylasGrantId = clean(nylasGrantId);
   // nylasSelfEmail is typed `string`, so it defaults to '' — matching the previous
   // `process.env.NYLAS_SELF_EMAIL ?? ''` behavior, not an env read.
