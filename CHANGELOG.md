@@ -54,6 +54,8 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Changed
 
+- **Pasted screenshots** — the assistant now sees pictures pasted into email, not just attachments.
+- **Assistant's inbox** — mail is marked read once handled; held or failed replies stay unread.
 - **Email signature layout** — the image now sits left of the signature text.
 - **Assistant side panel** — budget and Projects pages now share one panel component.
 - **Plan disagreements** — where a plan and pro forma differ, you choose; nothing applies until you do.

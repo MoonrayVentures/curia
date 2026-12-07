@@ -277,13 +277,13 @@ export function convertNylasMessage(msg: NylasMessage, selfEmail?: string): Conv
   const formattedContent = `Subject: ${msg.subject}\n\n${content}`;
 
   // Append a human-readable attachment list so agents immediately see what's attached.
-  // Only appended when the message has real (non-inline) attachments.
+  // Covers files and pictures pasted into the message; logos and other small inline parts are not listed.
   // NylasMessage.attachments is required — direct access is safe and avoids masking type errors.
   const attachments = msg.attachments;
   let finalContent = formattedContent;
   if (attachments.length > 0) {
     const summary = attachments
-      .map((a) => `${a.filename} (${formatFileSize(a.size)})`)
+      .map((a) => `${a.filename} (${formatFileSize(a.size)}${a.pasted ? ', picture pasted into the message' : ''})`)
       .join(', ');
     finalContent += `\n\n[Attachments: ${summary}]`;
   }

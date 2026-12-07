@@ -199,6 +199,8 @@ export class EmailAdapter implements Channel {
   // by a single repeating interval rather than per-poll re-scheduling.
   private pollTimer?: ReturnType<typeof setInterval>;
   private lastSeenTimestamp: number = 0;
+  /** Threads whose reply did not go out, so their message is left unread. */
+  private readonly unsentThreads = new Set<string>();
   /**
    * Overlap guard for the Nylas fetch and pre-publish work only. Inbound turns
    * run on the detached runner below (#2254), so a long coordinator turn must
@@ -1100,8 +1102,9 @@ export class EmailAdapter implements Channel {
     const run = Promise.resolve()
       .then(() => item.deliver())
       .then(
-        () => {
+        async () => {
           this.logInboundCompleted(item, Date.now() - startedAt);
+          await this.markHandled(item);
         },
         (err: unknown) => {
           this.logInboundTurnFailure(err, item);
@@ -1265,6 +1268,23 @@ export class EmailAdapter implements Channel {
       },
       'Inbound email turn completed',
     );
+  }
+
+  /**
+   * Marks a message read once its turn is over, so unread in the assistant's inbox means not yet
+   * dealt with. It stays unread when the reply failed or is held for approval. Never in the
+   * principal's own mailbox, where unread is theirs to manage.
+   */
+  private async markHandled(item: QueuedInboundEmail): Promise<void> {
+    const { outboundGateway, accountId, logger } = this.config;
+    if (this.unsentThreads.delete(item.threadId)) return;
+    try {
+      if (outboundGateway.isPrincipalMailbox(accountId)) return;
+      // The gateway logs and reports its own failure; there is nothing to retry here.
+      await outboundGateway.markEmailAsRead(item.messageId, accountId);
+    } catch (err) {
+      logger.warn({ err, accountId, messageId: item.messageId }, 'Email adapter: could not mark a handled message read');
+    }
   }
 
   private logInboundTurnFailure(err: unknown, item: QueuedInboundEmail): void {
@@ -1473,6 +1493,7 @@ export class EmailAdapter implements Channel {
         ...(outbound.payload.reportedToPrincipal ? { reportedToPrincipal: outbound.payload.reportedToPrincipal } : {}),
       });
     } catch (err) {
+      this.unsentThreads.add(threadId);
       logger.error({ err, threadId }, 'Failed to send email reply');
     }
   }
@@ -1544,6 +1565,9 @@ export class EmailAdapter implements Channel {
       }
       return;
     }
+
+    // Held for approval, or refused: the message is not dealt with yet.
+    if (context.conversationId?.startsWith('email:')) this.unsentThreads.add(context.conversationId.slice('email:'.length));
 
     if (result.gated) {
       // Gateway blocked the send — create draft as fallback.
