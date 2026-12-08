@@ -68,6 +68,8 @@ export async function taskRoutes(
     // Enriched fields — null on rows returned by the bare UPDATE RETURNING path.
     waiting_on_contact_name: string | null;
     next_wake_at: string | null;
+    project_id?: string | null;
+    project_name?: string | null;
   };
 
   // Columns used for bare SELECT / UPDATE RETURNING (no JOIN needed).
@@ -87,12 +89,15 @@ export async function taskRoutes(
       t.blocked_by_task_id, t.progress, t.error_budget, t.conversation_id,
       t.created_at, t.updated_at, t.manual_only,
       c.display_name AS waiting_on_contact_name,
+      vn.id AS project_id, vn.name AS project_name,
       (SELECT COALESCE(sj.deferred_wake_at, sj.next_run_at) FROM scheduled_jobs sj
        WHERE sj.task_id = t.id
          AND (sj.status = 'pending' OR (sj.status = 'running' AND sj.deferred_wake_at IS NOT NULL))
        ORDER BY COALESCE(sj.deferred_wake_at, sj.next_run_at) ASC LIMIT 1) AS next_wake_at
     FROM tasks t
     LEFT JOIN contacts c ON c.id = t.waiting_on_contact_id
+    LEFT JOIN venture_task_links vl ON vl.task_id = t.id
+    LEFT JOIN venture_nodes vn ON vn.id = vl.node_id
     ORDER BY t.updated_at DESC
     LIMIT 500`;
 
@@ -112,6 +117,8 @@ export async function taskRoutes(
       tags: row.tags ?? [],
       // A task under a business plan: worked by hand, never woken (ADR-086).
       manualOnly: row.manual_only === true,
+      projectId: row.project_id ?? null,
+      projectName: row.project_name ?? null,
       waitingOnContactId: row.waiting_on_contact_id,
       waitingOnContactName: row.waiting_on_contact_name ?? null,
       waitingOnText: row.waiting_on_text,
@@ -505,12 +512,15 @@ export async function taskRoutes(
           t.blocked_by_task_id, t.progress, t.error_budget, t.conversation_id,
           t.created_at, t.updated_at, t.manual_only,
           c.display_name AS waiting_on_contact_name,
+          vn.id AS project_id, vn.name AS project_name,
           (SELECT COALESCE(sj.deferred_wake_at, sj.next_run_at) FROM scheduled_jobs sj
            WHERE sj.task_id = t.id
              AND (sj.status = 'pending' OR (sj.status = 'running' AND sj.deferred_wake_at IS NOT NULL))
            ORDER BY COALESCE(sj.deferred_wake_at, sj.next_run_at) ASC LIMIT 1) AS next_wake_at
          FROM tasks t
          LEFT JOIN contacts c ON c.id = t.waiting_on_contact_id
+         LEFT JOIN venture_task_links vl ON vl.task_id = t.id
+         LEFT JOIN venture_nodes vn ON vn.id = vl.node_id
          WHERE t.id = $1`,
         [id],
       );
