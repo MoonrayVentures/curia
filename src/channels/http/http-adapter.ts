@@ -41,6 +41,9 @@ import { knowledgeGraphRoutes } from './routes/kg.js';
 import { taskRoutes } from './routes/tasks.js';
 import { ventureRoutes } from './routes/ventures.js';
 import { ventureMailboxRoutes } from './routes/ventures-mailboxes.js';
+import { ventureSuggestionRoutes } from './routes/ventures-suggestions.js';
+import { TodoSuggestionRepo } from '../../todo-suggestions/repo.js';
+import { SuggestionDecider } from '../../todo-suggestions/decide.js';
 import { MailboxesRepo } from '../../mailboxes/mailboxes-repo.js';
 import { EmailAccountsRepo } from '../email/email-accounts-repo.js';
 import { ventureTractionRoutes } from './routes/ventures-traction.js';
@@ -806,6 +809,13 @@ export class HttpAdapter implements Channel {
       if (this.config.taskRepo) {
         const traction = new TractionStore(pool, this.config.taskRepo, this.config.timezone ?? 'UTC');
         await this.app.register(ventureTractionRoutes, { logger, traction, webAppBootstrapSecret, sessions });
+        // To-dos picked out of email, waiting for the owner, and the per-mailbox switch (ADR-106).
+        const suggestionRepo = new TodoSuggestionRepo(pool);
+        await this.app.register(ventureSuggestionRoutes, {
+          logger, repo: suggestionRepo,
+          decider: new SuggestionDecider({ repo: suggestionRepo, traction, tasks: this.config.taskRepo }),
+          webAppBootstrapSecret, sessions,
+        });
         // The issues list (ADR-088); a to-do made from an issue goes through the same store.
         const issueStore = new IssueStore(pool);
         await this.app.register(ventureIssueRoutes, { logger, issues: issueStore, traction, webAppBootstrapSecret, sessions });

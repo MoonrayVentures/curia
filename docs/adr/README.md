@@ -134,3 +134,4 @@ Each ADR follows the [Nygard format](https://adr.github.io/):
 | [103](103-contacts-are-assigned-to-projects-by-the-owner-with-domain-suggestions.md) | Contacts are put on projects by the owner, one company domain at a time or by hand; a small model suggests organization names from each home page, and membership grants no trust | Accepted |
 | [104](104-meeting-notetaker.md) | Meeting notes through Nylas Notetaker: inviting the assistant sends a bot, only when the principal is on the invitation | Accepted |
 | [105](105-the-principals-own-to-dos-are-added-without-a-card.md) | To-dos the principal asks for are added to a project without a proposal card, behind the elevated gate; everything else still needs approval | Accepted |
+| [106](106-to-do-suggestions-from-email-wait-for-the-owner.md) | To-dos picked out of email by a tool-less model wait in a queue for the owner; reading is switched on per mailbox | Accepted |

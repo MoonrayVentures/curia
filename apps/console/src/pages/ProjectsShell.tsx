@@ -8,9 +8,9 @@ import { PERSONAL_TABS, ventureClient, type NodeKind, type VentureLoad } from '.
 import { ProjectsAssistant } from './chat/ProjectsAssistant.js';
 import '../styles/projects.css';
 
-export type ProjectsTab = 'overview' | 'vision' | 'proforma' | 'rocks' | 'todos' | 'issues' | 'scorecard' | 'meeting' | 'files' | 'mailboxes' | 'contacts' | 'data';
+export type ProjectsTab = 'overview' | 'vision' | 'proforma' | 'rocks' | 'todos' | 'issues' | 'scorecard' | 'meeting' | 'files' | 'mailboxes' | 'contacts' | 'data' | 'suggestions';
 
-type NodeTab = Exclude<ProjectsTab, 'overview' | 'data'>;
+type NodeTab = Exclude<ProjectsTab, 'overview' | 'data' | 'suggestions'>;
 const NODE_TABS: Array<{ tab: NodeTab; label: string; to: `/projects/$nodeId/${NodeTab}` }> = [
   { tab: 'vision', label: 'Vision', to: '/projects/$nodeId/vision' },
   { tab: 'proforma', label: 'Pro forma', to: '/projects/$nodeId/proforma' },
@@ -55,7 +55,7 @@ export function ProjectsShell({ active, nodeId, children, client = ventureClient
   const personal = node?.kind === 'personal';
   const tabs = NODE_TABS.filter(t => !personal || keptByPersonal(t.tab));
   // A personal project keeps a scorecard, issues, to-dos, files (ADR-098), its mailboxes (ADR-102) and contacts (ADR-103); any other tab of it says so rather than show nothing.
-  const outside = personal && nodeId !== undefined && active !== 'overview' && active !== 'data' && !keptByPersonal(active);
+  const outside = personal && nodeId !== undefined && active !== 'overview' && active !== 'data' && active !== 'suggestions' && !keptByPersonal(active);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -75,6 +75,9 @@ export function ProjectsShell({ active, nodeId, children, client = ventureClient
             </Link>
             <Link to="/projects/data" className={`ven-tab${active === 'data' ? ' is-active' : ''}`} aria-current={active === 'data' ? 'page' : undefined}>
               Data
+            </Link>
+            <Link to="/projects/suggestions" className={`ven-tab${active === 'suggestions' ? ' is-active' : ''}`} aria-current={active === 'suggestions' ? 'page' : undefined}>
+              Suggested to-dos
             </Link>
             {nodeId && tabs.map(t => (
               <Link key={t.tab} to={t.to} params={{ nodeId }} className={`ven-tab${active === t.tab ? ' is-active' : ''}`} aria-current={active === t.tab ? 'page' : undefined}>

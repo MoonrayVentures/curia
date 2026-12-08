@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Suggested to-dos from email** — switch on per mailbox; nothing is added unapproved. (ADR-106)
 - **Project to-dos by message** — ask your assistant; the Project Manager adds them. (ADR-105)
 - **Tasks by project** — the Tasks page names each task's project and filters.
 - **Your calendar** — connect it as a channel so the assistant can book.

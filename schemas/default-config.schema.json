@@ -442,6 +442,15 @@
         "enabled": { "type": "boolean" }
       }
     },
+    "todo_suggestions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "interval_minutes": { "type": "integer", "minimum": 1 },
+        "summary_hour": { "type": "integer", "minimum": 0, "maximum": 23 }
+      }
+    },
     "debrief": {
       "type": "object",
       "additionalProperties": false,

@@ -965,6 +965,15 @@ export interface YamlConfig {
     enabled?: boolean;
   };
 
+  /** To-do suggestions read from the mailboxes the owner switched on (ADR-106). */
+  todo_suggestions?: {
+    enabled?: boolean;
+    /** How often mail is read. Default 15. */
+    interval_minutes?: number;
+    /** Local hour after which the daily summary may go out. Default 8. */
+    summary_hour?: number;
+  };
+
   /** Meeting debrief agent configuration (spec §17-meeting-debrief.md). */
   debrief?: {
     /** Channel for debrief prompts. Default: 'signal'. */
