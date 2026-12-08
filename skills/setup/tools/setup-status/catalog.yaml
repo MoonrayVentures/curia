@@ -57,6 +57,19 @@ tasks:
     credential_how_to: "Get your Nylas API key and grant ID at app.nylas.com (free tier works). Enter the API key, grant ID, and your mailbox email address in Settings → Channels → Email."
     docs_url: /channels/email-setup
 
+  - id: calendar
+    label: "Your calendar"
+    value_prop: "Lets your assistant check your availability and book meetings for you."
+    tier: medium
+    handoff: console
+    handoff_path: /settings/channels
+    completion_check:
+      type: vault_secrets_all
+      keys:
+        - ceo_nylas_grant_id
+    credential_how_to: "Connect your own account in the Nylas dashboard with calendar permission, then paste its grant ID under Settings → Channels → Your calendar."
+    docs_url: null
+
   - id: signal
     label: "Signal"
     value_prop: "Private, end-to-end encrypted messaging — Curia's highest-trust channel."

@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Your calendar** — connect it under Settings → Channels so the assistant can book.
 - **Meeting notes** — invite the assistant to a video call; receive summary and actions. (ADR-104)
 - **Project contacts in the knowledge graph** — assignments, roles and removals now appear there too.
 - **Project Contacts tab** — add people to projects, with roles. (ADR-103)

@@ -24,6 +24,7 @@ import { chatFileRoutes } from '../../../../src/channels/http/routes/chat-files.
 import { ventureFileRoutes } from '../../../../src/channels/http/routes/ventures-files.js';
 import { ventureProFormaRoutes } from '../../../../src/channels/http/routes/ventures-pro-forma.js';
 import { ventureMeetingRoutes } from '../../../../src/channels/http/routes/ventures-meetings.js';
+import { principalCalendarRoutes } from '../../../../src/channels/http/routes/principal-calendar.js';
 import type { Logger } from '../../../../src/logger.js';
 import type { SessionStore } from '../../../../src/channels/http/session-auth.js';
 
@@ -68,6 +69,7 @@ describe('console API authentication', () => {
     await app.register(chatFileRoutes, { ...shared, files: {} as never });
     await app.register(ventureFileRoutes, { ...shared, files: {} as never });
     await app.register(ventureProFormaRoutes, { ...shared, proForma: {} as never });
+    await app.register(principalCalendarRoutes, { ...shared, secrets: { get: async () => null } as never, emailAccounts: {} as never });
     await app.ready();
 
     expect(routes.length).toBeGreaterThanOrEqual(155);
