@@ -5,6 +5,7 @@ import { Topbar } from '../components/Topbar.js';
 import { apiFetch } from '../api.js';
 import { useTheme } from '../hooks/useTheme.js';
 import { EmailAccountsSection } from '../components/EmailAccountsSection.js';
+import { PrincipalCalendarSection } from '../components/PrincipalCalendarSection.js';
 
 // ── Types (mirror src/channels/credential-resolver.ts CredentialFieldStatus and
 //    src/registry/channel-registry-types.ts ChannelRegistryEntry) ──────────────
@@ -431,6 +432,7 @@ export function ChannelsPage() {
         )}
         <main className="main">
           <Topbar crumb="Settings" title="Channels" />
+          <PrincipalCalendarSection />
 
           {loadError ? (
             <div style={{ padding: 32, color: 'var(--app-destructive)', fontSize: 13 }}>{loadError}</div>

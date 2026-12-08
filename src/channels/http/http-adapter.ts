@@ -92,6 +92,7 @@ import { registryRoutes } from './routes/registry.js';
 import { channelRegistryRoutes } from './routes/channel-registry.js';
 import { mcpRegistryRoutes } from './routes/mcp-registry.js';
 import { vaultRoutes } from './routes/vault.js';
+import { principalCalendarRoutes } from './routes/principal-calendar.js';
 import { emailAccountsRoutes } from './routes/email-accounts.js';
 import { secretCaptureRoutes } from './routes/secret-capture.js';
 import { phoneInboxRoutes } from './routes/phone-inbox.js';
@@ -676,6 +677,17 @@ export class HttpAdapter implements Channel {
     if (webAppBootstrapSecret && this.config.registryService) {
       await this.app.register(registryRoutes, {
         registryService: this.config.registryService,
+        webAppBootstrapSecret,
+        sessions,
+      });
+    }
+
+    // The principal's own calendar grant, connected under Settings → Channels.
+    if (webAppBootstrapSecret && this.config.secretsService) {
+      await this.app.register(principalCalendarRoutes, {
+        logger,
+        secrets: this.config.secretsService,
+        emailAccounts: new EmailAccountsRepo(pool),
         webAppBootstrapSecret,
         sessions,
       });
