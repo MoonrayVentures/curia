@@ -5,7 +5,7 @@ import { Topbar } from '../components/Topbar.js';
 import { apiFetch } from '../api.js';
 import { useTheme } from '../hooks/useTheme.js';
 import { EmailAccountsSection } from '../components/EmailAccountsSection.js';
-import { PrincipalCalendarSection } from '../components/PrincipalCalendarSection.js';
+import { CALENDAR_DESCRIPTION, PrincipalCalendarDrawer, usePrincipalCalendar } from '../components/PrincipalCalendarDrawer.js';
 
 // ── Types (mirror src/channels/credential-resolver.ts CredentialFieldStatus and
 //    src/registry/channel-registry-types.ts ChannelRegistryEntry) ──────────────
@@ -355,7 +355,21 @@ export function ChannelsPage() {
   const [theme, setTheme] = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [entries, setEntries] = useState<ChannelEntry[]>([]);
+  const [channels, setEntries] = useState<ChannelEntry[]>([]);
+  const calendar = usePrincipalCalendar();
+  // The principal's calendar is listed with the channels, though the registry does not hold it.
+  const entries = useMemo<ChannelEntry[]>(() => [...channels, {
+    name: 'calendar',
+    description: CALENDAR_DESCRIPTION,
+    state: calendar.state,
+    isToggleable: true,
+    credentialFields: [],
+    requiredResolvable: calendar.state !== 'uninstalled',
+    installedAt: null,
+    installedBy: null,
+    enabledAt: null,
+    enabledBy: null,
+  }], [channels, calendar.state]);
   const [selected, setSelected] = useState<ChannelEntry | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: ChannelSortKey; dir: 'asc' | 'desc' }>({ key: 'name', dir: 'asc' });
@@ -432,7 +446,6 @@ export function ChannelsPage() {
         )}
         <main className="main">
           <Topbar crumb="Settings" title="Channels" />
-          <PrincipalCalendarSection />
 
           {loadError ? (
             <div style={{ padding: 32, color: 'var(--app-destructive)', fontSize: 13 }}>{loadError}</div>
@@ -513,7 +526,10 @@ export function ChannelsPage() {
                   </div>
                 </div>
 
-                {selected && (
+                {selected?.name === 'calendar' && (
+                  <PrincipalCalendarDrawer calendar={calendar} onClose={() => setSelected(null)} />
+                )}
+                {selected && selected.name !== 'calendar' && (
                   <ChannelDrawer
                     key={selected.name}
                     entry={selected}
