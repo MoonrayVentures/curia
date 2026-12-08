@@ -435,6 +435,13 @@
         }
       }
     },
+    "notetaker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
     "debrief": {
       "type": "object",
       "additionalProperties": false,

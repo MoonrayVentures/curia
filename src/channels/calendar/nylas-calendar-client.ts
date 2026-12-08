@@ -141,6 +141,7 @@ interface NylasRawEvent {
     status?: string;
   }>;
   conferencing?: Record<string, unknown>;
+  organizer?: { email?: string; name?: string };
   status?: string;
   calendarId?: string;
   busy?: boolean;
@@ -199,6 +200,8 @@ export interface NylasCalendarEvent {
   busy: boolean;
   /** Arbitrary string key/value pairs attached to the event by Curia (e.g. `{ "curia-hold": "true" }`). Null when absent. */
   metadata: Record<string, string> | null;
+  /** Who organised the event, when the provider says. */
+  organizerEmail?: string;
   /** RFC 5545 RRULE/EXDATE/RDATE lines. Present only on a recurring series' master event. */
   recurrence?: string[];
   /** The series' master event ID. Present only on an instance of a recurring event. */
@@ -772,6 +775,7 @@ export class NylasCalendarClient {
       calendarId: evt.calendarId ?? '',
       busy: evt.busy ?? true,
       metadata: evt.metadata ?? null,
+      ...(evt.organizer?.email ? { organizerEmail: evt.organizer.email } : {}),
       // Included only when present, so one-off events read exactly as before.
       ...(evt.recurrence && evt.recurrence.length > 0 ? { recurrence: evt.recurrence } : {}),
       ...(evt.masterEventId ? { masterEventId: evt.masterEventId } : {}),

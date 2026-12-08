@@ -106,6 +106,9 @@ import { EmailAccountsRepo } from './channels/email/email-accounts-repo.js';
 import { MailboxesRepo } from './mailboxes/mailboxes-repo.js';
 import { seedMailboxes } from './mailboxes/seed.js';
 import { resolveEmailAccounts } from './channels/email/resolve-email-accounts.js';
+import { NylasNotetakerClient } from './meetings/notetaker/nylas-notetaker-client.js';
+import { NotetakerRepo } from './meetings/notetaker/repo.js';
+import { MeetingNotetakerService } from './meetings/notetaker/service.js';
 import { SignalRpcClient } from './channels/signal/signal-rpc-client.js';
 import { SignalAdapter } from './channels/signal/signal-adapter.js';
 import { SlackClient } from './channels/slack/slack-client.js';
@@ -3256,7 +3259,11 @@ async function main(): Promise<void> {
   // when the dispatcher fans the first inbound message out.
   // Content filter, externalChannels, and ceoNotification are now handled by OutboundGateway.
   // The Dispatcher only routes — it no longer contains any filter or scan logic directly.
+  const meetingNotesEnabled = Boolean(
+    yamlConfig.notetaker?.enabled && config.nylasApiKey && outboundGateway && resolvedEmailAccounts.length > 0,
+  );
   const dispatcher = new Dispatcher({
+    meetingNotetaker: meetingNotesEnabled,
     bus,
     logger,
     contactResolver,
@@ -3382,6 +3389,51 @@ async function main(): Promise<void> {
     logger,
   });
   booksMonitor.start();
+
+  // Meeting notes (ADR-104): a Nylas notetaker joins calls the assistant is invited to, when the principal is on the
+  // invitation. Reads each assistant mailbox's calendar with that mailbox's own grant.
+  let meetingNotetaker: MeetingNotetakerService | undefined;
+  if (meetingNotesEnabled && config.nylasApiKey && outboundGateway) {
+    const apiKey = config.nylasApiKey;
+    const gateway = outboundGateway;
+    meetingNotetaker = new MeetingNotetakerService({
+      repo: new NotetakerRepo(pool),
+      client: new NylasNotetakerClient(apiKey, config.nylasApiUri),
+      calendars: resolvedEmailAccounts.map((account) => {
+        const calendar = new NylasCalendarClient(apiKey, account.nylasGrantId, logger, config.nylasApiUri);
+        return {
+          account: account.name,
+          address: account.selfEmail,
+          listEvents: (timeMin: string, timeMax: string) => calendar.listEvents('primary', timeMin, timeMax),
+        };
+      }),
+      principalEmails: () =>
+        principalIdentities
+          .filter((i) => i.channel === 'email' && i.verified && i.status === 'active')
+          .map((i) => i.channelIdentifier),
+      assistantName: () => agentPersona.displayName,
+      timezone: () => principalContact?.timezone ?? config.timezone,
+      saveDocument: async (path, type, frontmatter, body) => {
+        if (await workingDocsRepo.existsAtPath(path)) return;
+        await workingDocsRepo.create({ path, type, frontmatter, body, taskId: null });
+      },
+      emailPrincipal: async (accountId, subject, body) => {
+        const to = principalPrimaryEmail.current;
+        if (!to) {
+          logger.error({ subject }, 'meeting notetaker: no principal email address to send to');
+          return false;
+        }
+        const result = await gateway.send(
+          { channel: 'email', accountId, to, subject, body },
+          { isSystemNotification: true, skipNotificationOnBlock: true },
+        );
+        return result.success;
+      },
+      logger,
+    });
+    meetingNotetaker.start();
+    logger.info('Meeting notetaker started');
+  }
 
   // The books run itself, in Curia: bank files -> the books service -> a batch to review. Needs BOOKS_SERVICE_URL and
   // BOOKS_SERVICE_TOKEN (Railway sets both); without them nothing runs and "Run now" says so.
@@ -3703,6 +3755,7 @@ async function main(): Promise<void> {
     inboxTriage.stop();
     phoneBriefScheduler.stop();
     booksMonitor.stop();
+    meetingNotetaker?.stop();
     booksRunner?.stop();
     bankSyncRunner.stop();
     // Parallel so several mailboxes share one drain budget. A sequential stop
