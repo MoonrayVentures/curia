@@ -5,7 +5,7 @@
 //   GET  /phone/triage/preferences         everything saved, so the owner can review it
 //   POST /phone/triage/preferences/forget  { account, scope, value, keywords? } removes one
 //
-// A saved preference becomes a hint for the classifier ("Earlier choice: Needs a reply"); it never labels mail by itself.
+// A saved preference decides the group for new mail from that sender (see AgentClassifier.classify).
 // Same bearer token as the other /phone routes; outside /api; no token → 404. Values are addresses and domains the owner
 // chose to save: never logged.
 
