@@ -292,6 +292,11 @@ import { CommentStore, type BudgetCommenter } from './budget/comment-store.js';
 import { SplitProposalStore, type BudgetSplitter } from './budget/split-proposals.js';
 import { VentureProposalStore } from './ventures/assistant/proposal-store.js';
 import { addTodos } from './ventures/assistant/todo-adder.js';
+import { SuggestionDecider } from './todo-suggestions/decide.js';
+import { SuggestionMailReader } from './todo-suggestions/mail-reader.js';
+import { TodoSuggestionRepo } from './todo-suggestions/repo.js';
+import { TodoSuggestionService } from './todo-suggestions/service.js';
+import { mailAccess, mailboxProject } from './todo-suggestions/start.js';
 import { VentureReader, type VenturesAssistant } from './ventures/assistant/reader.js';
 import { ChatFileReader } from './chat-files/file-reader.js';
 import { ProFormaStore } from './ventures/pro-forma/pro-forma-store.js';
@@ -1801,11 +1806,15 @@ async function main(): Promise<void> {
   );
   const ventureProposals = new VentureProposalStore(pool, taskRepo, logger, config.timezone ?? 'UTC');
   const chatFileReader = new ChatFileReader(pool, injectionScanner);
+  const todoSuggestionRepo = new TodoSuggestionRepo(pool);
+  const suggestionDecider = new SuggestionDecider({ repo: todoSuggestionRepo, traction: ventureTraction, tasks: taskRepo });
   const venturesAssistant: VenturesAssistant = {
     businesses: () => ventureReader.businesses(),
     overview: nodeId => ventureReader.overview(nodeId),
     scorecard: (nodeId, weeks) => ventureReader.scorecard(nodeId, weeks),
     addTodos: (nodeId, todos) => addTodos(ventureTraction, nodeId, todos),
+    suggestions: () => todoSuggestionRepo.pending(),
+    decideSuggestions: (add, dismiss) => suggestionDecider.decide(add, dismiss),
     propose: (conversationId, nodeId, summary, changes, sourceFiles) => ventureProposals.propose(conversationId, nodeId, summary, changes, sourceFiles),
     // The business plan and pro forma the owner attached in the chat (ADR-097): read as data, through the same scanner.
     attachments: conversationId => chatFileReader.attachments(conversationId),
@@ -3438,6 +3447,43 @@ async function main(): Promise<void> {
     logger.info('Meeting notetaker started');
   }
 
+  // To-do suggestions (ADR-106): reads only the mailboxes the owner switched on, and adds nothing by itself.
+  let todoSuggestions: TodoSuggestionService | undefined;
+  if (yamlConfig.todo_suggestions?.enabled !== false && outboundGateway) {
+    const gateway = outboundGateway;
+    const nodes = new VentureNodeStore(pool);
+    todoSuggestions = new TodoSuggestionService({
+      repo: todoSuggestionRepo,
+      reader: new SuggestionMailReader(),
+      llm: infraLlmService.scoped({ toolName: 'todo-suggestions' }),
+      access: mailAccess({ secrets: secretsService, accounts: resolvedEmailAccounts, nylasApiKey: config.nylasApiKey, nylasApiUri: config.nylasApiUri }),
+      projects: async () => (await nodes.list()).map(n => ({ id: n.id, name: n.name })),
+      mailboxProject: mailboxProject(mailboxesRepo),
+      ownAddresses: () => [
+        ...principalIdentities.filter(i => i.channel === 'email').map(i => i.channelIdentifier),
+        ...resolvedEmailAccounts.map(a => a.selfEmail),
+      ],
+      timezone: () => principalContact?.timezone ?? config.timezone,
+      emailPrincipal: async (subject, body) => {
+        const to = principalPrimaryEmail.current;
+        const accountId = resolvedEmailAccounts[0]?.name;
+        if (!to || !accountId) {
+          logger.error({ subject }, 'to-do suggestions: no principal address or assistant mailbox to send the summary');
+          return false;
+        }
+        const result = await gateway.send(
+          { channel: 'email', accountId, to, subject, body },
+          { isSystemNotification: true, skipNotificationOnBlock: true },
+        );
+        return result.success;
+      },
+      summaryHour: yamlConfig.todo_suggestions?.summary_hour ?? 8,
+      intervalMs: (yamlConfig.todo_suggestions?.interval_minutes ?? 15) * 60_000,
+      logger,
+    });
+    todoSuggestions.start();
+  }
+
   // The books run itself, in Curia: bank files -> the books service -> a batch to review. Needs BOOKS_SERVICE_URL and
   // BOOKS_SERVICE_TOKEN (Railway sets both); without them nothing runs and "Run now" says so.
   const booksService = booksServiceFromEnv(process.env, logger);
@@ -3759,6 +3805,7 @@ async function main(): Promise<void> {
     phoneBriefScheduler.stop();
     booksMonitor.stop();
     meetingNotetaker?.stop();
+    todoSuggestions?.stop();
     booksRunner?.stop();
     bankSyncRunner.stop();
     // Parallel so several mailboxes share one drain budget. A sequential stop

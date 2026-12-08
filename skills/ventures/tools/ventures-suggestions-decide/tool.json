@@ -1,0 +1,25 @@
+{
+  "name": "ventures-suggestions-decide",
+  "description": "Add or dismiss waiting to-do suggestions by number, ONLY as the principal said in this request. add: [{number, projectId? (left out: the suggested project; null: no project, an ordinary task), title?, dueOn?}]; dismiss: [number]. Never decide one the principal did not mention.",
+  "version": "0.1.0",
+  "sensitivity": "elevated",
+  "action_risk": "low",
+  "inputs": {
+    "add": "object[]?",
+    "dismiss": "number[]?"
+  },
+  "outputs": {
+    "added": "array",
+    "dismissed": "array",
+    "refused": "array"
+  },
+  "permissions": [],
+  "secrets": [],
+  "timeout": 30000,
+  "capabilities": [
+    "venturesAssistant"
+  ],
+  "allowed_callers": [
+    "project-manager"
+  ]
+}

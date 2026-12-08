@@ -10,6 +10,8 @@ import type { ScorecardStore } from '../scorecard-store.js';
 import type { ProFormaStore } from '../pro-forma/pro-forma-store.js';
 import type { VentureProposer } from './proposal-store.js';
 import type { AddedTodos } from './todo-adder.js';
+import type { Approval, Decisions } from '../../todo-suggestions/decide.js';
+import type { Suggestion } from '../../todo-suggestions/repo.js';
 import type { AttachedFileForAgent, DocumentReadForAgent } from '../../chat-files/file-reader.js';
 import type { SheetReadForAgent } from '../../budget/sheet-reader.js';
 
@@ -21,6 +23,9 @@ export interface VenturesAssistant extends VentureProposer {
   overview(nodeId: string): Promise<unknown>;
   scorecard(nodeId: string, weeks?: unknown): Promise<unknown>;
   addTodos(nodeId: string, todos: unknown): Promise<AddedTodos>;
+  /** To-dos picked out of email that wait for the owner (ADR-106), and the owner's answer to them. */
+  suggestions(): Promise<Suggestion[]>;
+  decideSuggestions(add: Approval[], dismiss: number[]): Promise<Decisions>;
   /** The files attached to the chat the request came from (ADR-097), never another chat's. */
   attachments(conversationId: string): Promise<AttachedFileForAgent[]>;
   readDocument(conversationId: string, fileId: unknown, from?: unknown): Promise<DocumentReadForAgent>;

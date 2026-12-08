@@ -252,6 +252,13 @@ verification:
 notetaker:
   enabled: true
 
+# To-do suggestions (ADR-106): reads only mailboxes switched on under Projects → Suggested to-dos, one small model call
+# per email, and emails the principal a summary once a day. Nothing is added without their yes.
+todo_suggestions:
+  enabled: true
+  interval_minutes: 15
+  summary_hour: 8
+
 # Meeting debrief agent configuration (spec §17-meeting-debrief.md).
 # Controls the proactive debrief prompt sent after external meetings end.
 # The agent itself is defined in agents/meeting-debrief.yaml.
