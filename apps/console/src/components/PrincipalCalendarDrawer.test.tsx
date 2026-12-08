@@ -6,7 +6,11 @@ import { createRoot, type Root } from 'react-dom/client';
 const apiFetch = vi.fn();
 vi.mock('../api.js', () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args) }));
 
-import { PrincipalCalendarSection } from './PrincipalCalendarSection.js';
+import { PrincipalCalendarDrawer, usePrincipalCalendar } from './PrincipalCalendarDrawer.js';
+
+function Harness() {
+  return <PrincipalCalendarDrawer calendar={usePrincipalCalendar()} onClose={() => undefined} />;
+}
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,11 +26,11 @@ async function render(body: object): Promise<string> {
   apiFetch.mockResolvedValue({ ok: true, json: async () => body });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  await act(async () => { root.render(<PrincipalCalendarSection />); });
+  await act(async () => { root.render(<Harness />); });
   return host.textContent ?? '';
 }
 
-describe('PrincipalCalendarSection', () => {
+describe('PrincipalCalendarDrawer', () => {
   it('asks for a grant ID when nothing is connected', async () => {
     const text = await render({ connected: false, address: null, mailAccess: false, problem: null, restartNeeded: false });
     expect(text).toContain('not connected');
