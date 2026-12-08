@@ -28,7 +28,7 @@ export interface AgentClassifierConfig {
   timeoutMs: number;
   /** Tells the classifier when the sender is in the principal's contacts. Optional. */
   contacts?: ContactLookup;
-  /** What the owner said earlier about this sender or its domain. Optional; a failure just means no hint. */
+  /** The owner's saved choice for this sender or its domain; it decides the group. Optional; a failure just means none. */
   preferences?: {
     lookup(accountId: string, fromAddress: string, context?: { subject: string; preview: string }): Promise<TriageGroup | null>;
   };
@@ -77,10 +77,26 @@ export class AgentClassifier implements Classifier {
     }
   }
 
+  /**
+   * The owner's saved choice decides the group. The model is still asked about 'seen' and 'drafted' senders, only so
+   * that time-critical mail can be raised to urgent.
+   */
   async classify(candidate: TriageCandidate): Promise<TriageVerdict> {
+    const choice = await this.earlierChoice(candidate);
+    if (!choice) return this.askModel(candidate, null);
+    const saved: TriageVerdict = { group: choice, confidence: 1, unsure: false };
+    if (choice === 'seen' || choice === 'drafted') {
+      const answer = await this.askModel(candidate, choice);
+      // parseVerdict() has already turned a low-confidence 'urgent' into 'seen'.
+      if (answer.group === 'urgent') return answer;
+    }
+    this.config.logger.info({ accountId: candidate.accountId, group: choice }, 'inbox-triage: saved choice applied');
+    return saved;
+  }
+
+  private async askModel(candidate: TriageCandidate, earlierChoice: TriageGroup | null): Promise<TriageVerdict> {
     const { bus, logger, minConfidence, timeoutMs } = this.config;
     const knownContact = candidate.fromAddress && this.config.contacts ? await this.config.contacts.isKnown(candidate.fromAddress) : false;
-    const earlierChoice = await this.earlierChoice(candidate);
     const runId = randomUUID();
     const fired = createScheduleFired({ jobId: `inbox-triage:${runId}`, agentId: CLASSIFIER_AGENT_ID, agentTaskId: null });
     const task = createAgentTask({

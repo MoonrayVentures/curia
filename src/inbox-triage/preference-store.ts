@@ -1,7 +1,7 @@
 // preference-store.ts — what the owner has told triage about a sender or a domain (table inbox_triage_preferences).
 //
-// A preference is only ever created by the owner saying yes on the phone. The classifier reads it as a hint ("you
-// filed this sender as Needs a reply before"); it is evidence for the model, not a rule that skips it.
+// A preference is created when the owner says yes on the phone (or by the unsubscribe enforcer, as spam). It decides
+// the group for new mail from that sender; for 'seen' and 'drafted' the classifier may still raise it to urgent.
 
 import type { DbPool } from '../db/connection.js';
 import { keywordsMatch, keywordHits } from './keywords.js';

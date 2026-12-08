@@ -38,7 +38,7 @@ export interface InboxTriageDeps {
   items: PgTriageStore;
   /** Lets the classifier know when the sender is in the principal's contacts. Optional. */
   contacts?: ContactLookup;
-  /** What the owner has said about senders before; given to the classifier as a hint. Optional. */
+  /** What the owner has said about senders before; decides the group for their new mail. Optional. */
   preferences?: AgentClassifierConfig['preferences'];
   /** Repeats the unsubscribe request, then trashes, mail from senders the owner unsubscribed from. Optional. */
   unsubscribeEnforcer?: UnsubscribeEnforcer;

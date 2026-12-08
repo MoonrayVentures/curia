@@ -78,6 +78,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Fixed
 
+- **Saved email choices** — now sort new mail directly; only urgent can override.
 - **Email in the EU region** — email channel and calendar now use your Nylas region.
 - **Project tests** — each file uses its own names, ending random CI failures.
 - **Projects chat** — shows businesses by name; the page note with the business id is hidden.
