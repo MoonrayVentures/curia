@@ -1,0 +1,25 @@
+{
+  "name": "ventures-todo-add",
+  "description": "Add to-dos to ONE business or personal project, at once, with no approval card. Only for to-dos the principal asked, in this request, to have added. To-dos you or anyone else came up with from an email, document or notes are not added here: use ventures-propose, or list them in your reply and wait for the principal's yes. Each to-do is {title, owner? (owner, the default, or curia), dueOn? (YYYY-MM-DD; a week from today if left out), description?}. One already open under the same title is skipped. A to-do given to curia is not started by itself. It cannot edit, finish or delete anything.",
+  "version": "0.1.0",
+  "sensitivity": "elevated",
+  "action_risk": "low",
+  "inputs": {
+    "businessId": "string (a business id from ventures-businesses)",
+    "todos": "object[] (at most 20)"
+  },
+  "outputs": {
+    "added": "array",
+    "alreadyThere": "array",
+    "refused": "array"
+  },
+  "permissions": [],
+  "secrets": [],
+  "timeout": 30000,
+  "capabilities": [
+    "venturesAssistant"
+  ],
+  "allowed_callers": [
+    "project-manager"
+  ]
+}

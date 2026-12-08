@@ -291,6 +291,7 @@ import { RuleProposalStore, type BudgetRuleAssistant } from './budget/rule-propo
 import { CommentStore, type BudgetCommenter } from './budget/comment-store.js';
 import { SplitProposalStore, type BudgetSplitter } from './budget/split-proposals.js';
 import { VentureProposalStore } from './ventures/assistant/proposal-store.js';
+import { addTodos } from './ventures/assistant/todo-adder.js';
 import { VentureReader, type VenturesAssistant } from './ventures/assistant/reader.js';
 import { ChatFileReader } from './chat-files/file-reader.js';
 import { ProFormaStore } from './ventures/pro-forma/pro-forma-store.js';
@@ -1793,8 +1794,9 @@ async function main(): Promise<void> {
   const taskRepo = new TaskRepo(pool, bus, logger, config.timezone, workingDocsRepo, taskOutreachRepo);
   // The projects assistant (ADR-096): reads a business's plan and scorecard, and proposes changes the owner applies.
   const ventureIssues = new VentureIssueStore(pool);
+  const ventureTraction = new VentureTractionStore(pool, taskRepo, config.timezone ?? 'UTC');
   const ventureReader = new VentureReader(
-    new VentureNodeStore(pool), new VentureVisionStore(pool), new VentureTractionStore(pool, taskRepo, config.timezone ?? 'UTC'),
+    new VentureNodeStore(pool), new VentureVisionStore(pool), ventureTraction,
     ventureIssues, new VentureScorecardStore(pool, ventureIssues, config.timezone ?? 'UTC'), new ProFormaStore(pool),
   );
   const ventureProposals = new VentureProposalStore(pool, taskRepo, logger, config.timezone ?? 'UTC');
@@ -1803,6 +1805,7 @@ async function main(): Promise<void> {
     businesses: () => ventureReader.businesses(),
     overview: nodeId => ventureReader.overview(nodeId),
     scorecard: (nodeId, weeks) => ventureReader.scorecard(nodeId, weeks),
+    addTodos: (nodeId, todos) => addTodos(ventureTraction, nodeId, todos),
     propose: (conversationId, nodeId, summary, changes, sourceFiles) => ventureProposals.propose(conversationId, nodeId, summary, changes, sourceFiles),
     // The business plan and pro forma the owner attached in the chat (ADR-097): read as data, through the same scanner.
     attachments: conversationId => chatFileReader.attachments(conversationId),

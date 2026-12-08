@@ -32,6 +32,9 @@ interface Task {
   tags: string[];
   /** Part of a business plan: worked by hand and never woken by Curia (ADR-086). */
   manualOnly?: boolean;
+  /** The project the task sits under, when it is one of a project's to-dos or plan tasks. */
+  projectId?: string | null;
+  projectName?: string | null;
   waitingOnContactId: string | null;
   waitingOnContactName: string | null;
   waitingOnText: string | null;
@@ -499,6 +502,8 @@ export default function TasksPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [ownerFilter, setOwnerFilter] = useState<OwnerFilter>('all');
+  // 'all', 'none' (tasks under no project), or a project's id.
+  const [projectFilter, setProjectFilter] = useState('all');
   // Default sort: priority DESC; due_at ASC is the tiebreaker in the sort comparator.
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'priority', dir: 'desc' });
   const [page, setPage] = useState(1);
@@ -547,14 +552,22 @@ export default function TasksPage() {
     return c;
   }, [tasks]);
 
+  const projects = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const t of tasks) if (t.projectId && t.projectName) names.set(t.projectId, t.projectName);
+    return [...names].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [tasks]);
+
   const filtered = useMemo(() => {
     let rows = tasks;
+    if (projectFilter === 'none') rows = rows.filter(t => !t.projectId);
+    else if (projectFilter !== 'all') rows = rows.filter(t => t.projectId === projectFilter);
     if (statusFilter !== 'all') rows = rows.filter(t => t.status === statusFilter);
     if (ownerFilter !== 'all') rows = rows.filter(t => t.owner === ownerFilter);
     if (search) {
       const q = search.toLowerCase();
       rows = rows.filter(t =>
-        (t.title + ' ' + t.agentId + ' ' + t.intentAnchor + ' ' + t.tags.join(' ')).toLowerCase().includes(q)
+        (t.title + ' ' + t.agentId + ' ' + t.intentAnchor + ' ' + (t.projectName ?? '') + ' ' + t.tags.join(' ')).toLowerCase().includes(q)
       );
     }
     const dir = sort.dir === 'asc' ? 1 : -1;
@@ -574,7 +587,7 @@ export default function TasksPage() {
       return 0;
     });
     return rows;
-  }, [tasks, statusFilter, ownerFilter, search, sort]);
+  }, [tasks, statusFilter, ownerFilter, projectFilter, search, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -598,6 +611,7 @@ export default function TasksPage() {
         return next;
       }
       setStatusFilter('all');
+      setProjectFilter('all');
       return [...prev, task];
     });
     setEditing(task);
@@ -706,6 +720,19 @@ export default function TasksPage() {
                     <option value="ceo">ceo</option>
                     <option value="external">external</option>
                   </select>
+                  <label htmlFor="tasks-project-filter" style={{ fontSize: 12, color: 'var(--app-fg-muted)' }}>
+                    Project
+                  </label>
+                  <select
+                    id="tasks-project-filter"
+                    className="records-filter-select"
+                    value={projectFilter}
+                    onChange={e => { setProjectFilter(e.target.value); setPage(1); }}
+                  >
+                    <option value="all">All</option>
+                    <option value="none">No project</option>
+                    {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
                   <span className="topbar-meta">{filtered.length} of {tasks.length}</span>
                 </div>
               </div>
@@ -760,7 +787,7 @@ export default function TasksPage() {
                             <td>
                               <span className="cell-primary">{t.title || t.intentAnchor}</span>
                               {t.manualOnly && (
-                                <span className="badge" style={{ marginLeft: 6 }} title="Part of a business plan: worked by hand, never woken by Curia">Project</span>
+                                <span className="badge" style={{ marginLeft: 6 }} title="Part of a project: worked by hand, never woken by Curia">{t.projectName ?? 'Project'}</span>
                               )}
                               {t.tags.length > 0 && (
                                 <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--app-fg-muted)' }}>

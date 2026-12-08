@@ -15,6 +15,8 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Project to-dos by message** — ask your assistant; the Project Manager adds them. (ADR-105)
+- **Tasks by project** — the Tasks page names each task's project and filters.
 - **Your calendar** — connect it as a channel so the assistant can book.
 - **Meeting notes** — invite the assistant to a video call; receive summary and actions. (ADR-104)
 - **Project contacts in the knowledge graph** — assignments, roles and removals now appear there too.

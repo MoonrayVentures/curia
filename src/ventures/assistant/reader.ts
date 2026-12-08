@@ -9,16 +9,18 @@ import type { IssueStore } from '../issue-store.js';
 import type { ScorecardStore } from '../scorecard-store.js';
 import type { ProFormaStore } from '../pro-forma/pro-forma-store.js';
 import type { VentureProposer } from './proposal-store.js';
+import type { AddedTodos } from './todo-adder.js';
 import type { AttachedFileForAgent, DocumentReadForAgent } from '../../chat-files/file-reader.js';
 import type { SheetReadForAgent } from '../../budget/sheet-reader.js';
 
 export const MAX_ROWS = 60;
 
-/** Everything the assistant is given: reads, and one way to propose. */
+/** Everything the assistant is given: reads, a way to propose, and to-dos the principal asked for (ADR-105). */
 export interface VenturesAssistant extends VentureProposer {
   businesses(): Promise<unknown>;
   overview(nodeId: string): Promise<unknown>;
   scorecard(nodeId: string, weeks?: unknown): Promise<unknown>;
+  addTodos(nodeId: string, todos: unknown): Promise<AddedTodos>;
   /** The files attached to the chat the request came from (ADR-097), never another chat's. */
   attachments(conversationId: string): Promise<AttachedFileForAgent[]>;
   readDocument(conversationId: string, fileId: unknown, from?: unknown): Promise<DocumentReadForAgent>;
