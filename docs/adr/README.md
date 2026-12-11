@@ -136,3 +136,4 @@ Each ADR follows the [Nygard format](https://adr.github.io/):
 | [105](105-the-principals-own-to-dos-are-added-without-a-card.md) | To-dos the principal asks for are added to a project without a proposal card, behind the elevated gate; everything else still needs approval | Accepted |
 | [106](106-to-do-suggestions-from-email-wait-for-the-owner.md) | To-dos picked out of email by a tool-less model wait in a queue for the owner; reading is switched on per mailbox | Accepted |
 | [108](108-the-project-manager-proposes-changes-to-existing-to-dos.md) | The Project Manager proposes changes to existing to-dos (date, owner, done); the owner approves them on a card | Accepted |
+| [107](107-a-graph-node-can-be-limited-to-named-agents.md) | A knowledge graph node can be limited to named agents, enforced where an agent's graph access is made | Accepted |

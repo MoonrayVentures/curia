@@ -13,6 +13,7 @@ import type {
 } from './types.js';
 import { createNodeId, createEdgeId, SENSITIVITY_LEVELS } from './types.js';
 import { EmbeddingService } from './embedding.js';
+import { canSee, currentGraphViewer, type GraphViewer } from './graph-viewer.js';
 import { embeddingStamp, type EmbeddingPurpose } from './embedding-profiles.js';
 
 /** Longest withAdvisoryLock() waits for another holder before failing (Postgres interval). */
@@ -40,6 +41,8 @@ export interface CreateNodeOptions {
    *  createNode cannot fall back on ON CONFLICT to deduplicate them.
    *  upsertNode ignores this field: it is the label-keyed path, exclusively. */
   identitySource?: IdentitySource;
+  /** Agents allowed to see the node (ADR-107); absent or null: any agent. */
+  audience?: string[] | null;
 }
 
 export interface CreateEdgeOptions {
@@ -64,6 +67,8 @@ export interface SemanticSearchFilters {
   /** Leave fact nodes out, so the limit counts entities only (fuzzy entity resolution). */
   entitiesOnly?: boolean;
   maxSensitivity?: Sensitivity;
+  /** Hide nodes limited to other agents (ADR-107). Set by the store from the current graph viewer. */
+  viewer?: GraphViewer;
 }
 
 /** Returned by listDecayWarnings — one entry per warned node. */
@@ -219,6 +224,7 @@ export class KnowledgeGraphStore {
       sensitivity: options.sensitivity ?? 'internal',
       aliases: [],
       identitySource: options.identitySource ?? 'label',
+      audience: options.audience ?? null,
     };
 
     await this.backend.createNode(node);
@@ -235,6 +241,7 @@ export class KnowledgeGraphStore {
    * Returns false when the node does not exist, is archived, or is already anchored.
    */
   async anchorNode(id: string): Promise<boolean> {
+    if (await this.hiddenFromViewer(id)) return false;
     return this.backend.anchorNode(id);
   }
 
@@ -277,14 +284,57 @@ export class KnowledgeGraphStore {
       aliases: [],
       // Not options.identitySource — see the invariant above. upsertNode is label-tier only.
       identitySource: 'label',
+      audience: options.audience ?? null,
     };
 
+    await this.refuseHiddenName(options.label, options.type);
     return this.backend.upsertNode(node);
   }
 
   /** Retrieve a node by ID, or undefined if not found */
   async getNode(id: string): Promise<KgNode | undefined> {
-    return this.backend.getNode(id);
+    const node = await this.backend.getNode(id);
+    return node && canSee(node.audience) ? node : undefined;
+  }
+
+  // -- Who may see what (ADR-107). Outside any graph viewer every check passes. --
+
+  /** True when the current viewer may not see the node (a missing node is not hidden). */
+  private async hiddenFromViewer(id: string): Promise<boolean> {
+    if (!currentGraphViewer()) return false;
+    const node = await this.backend.getNode(id);
+    return node !== undefined && !canSee(node.audience);
+  }
+
+  /** An entity name held by a node the viewer cannot see cannot be reused: the name is unique, so the write is refused. */
+  private async refuseHiddenName(label: string, type: NodeType): Promise<void> {
+    if (!currentGraphViewer() || type === 'fact') return;
+    const same = (await this.backend.findNodesByLabel(label)).filter(n => n.type === type && n.identitySource === 'label');
+    if (same.some(n => !canSee(n.audience))) {
+      throw new Error(`An entity named "${label}" already exists and is not available to this agent`);
+    }
+  }
+
+  /** Limits a node to the named agents, or to everyone again with null. Facts already hanging off it get the same list. */
+  async setAudience(nodeId: string, audience: string[] | null): Promise<void> {
+    if (currentGraphViewer()) throw new Error('Only the owner can change who may see a node');
+    const node = await this.backend.getNode(nodeId);
+    if (!node) throw new Error(`Node not found: ${nodeId}`);
+    const list = audience === null ? null : [...new Set(audience)].sort();
+    await this.backend.updateNode(nodeId, { ...node, audience: list });
+    for (const fact of await this.backend.getConnectedFacts(nodeId)) {
+      await this.backend.updateNode(fact.id, { ...fact, audience: list });
+    }
+  }
+
+  /** A fact stored on a limited entity is limited to the same agents. */
+  private async inheritAudience(a: string, b: string): Promise<void> {
+    const [x, y] = await Promise.all([this.backend.getNode(a), this.backend.getNode(b)]);
+    if (!x || !y) return;
+    const [fact, entity] = x.type === 'fact' ? [x, y] : y.type === 'fact' ? [y, x] : [undefined, undefined];
+    if (fact && entity && entity.audience != null && fact.audience == null) {
+      await this.backend.updateNode(fact.id, { ...fact, audience: entity.audience });
+    }
   }
 
   /**
@@ -292,7 +342,8 @@ export class KnowledgeGraphStore {
    * Postgres — prefer this over getEdges + N× getNode for large anchors (#2252).
    */
   async getConnectedFacts(nodeId: string): Promise<KgNode[]> {
-    return this.backend.getConnectedFacts(nodeId);
+    if (await this.hiddenFromViewer(nodeId)) return [];
+    return (await this.backend.getConnectedFacts(nodeId)).filter(n => canSee(n.audience));
   }
 
   /**
@@ -301,7 +352,8 @@ export class KnowledgeGraphStore {
    * large config anchor does not load every fact (and embedding) per write.
    */
   async getConnectedFactsByKey(nodeId: string, key: string): Promise<KgNode[]> {
-    return this.backend.getConnectedFactsByKey(nodeId, key);
+    if (await this.hiddenFromViewer(nodeId)) return [];
+    return (await this.backend.getConnectedFactsByKey(nodeId, key)).filter(n => canSee(n.audience));
   }
 
   /**
@@ -328,7 +380,7 @@ export class KnowledgeGraphStore {
       aliases?: string[];
     },
   ): Promise<KgNode> {
-    const existing = await this.backend.getNode(id);
+    const existing = await this.getNode(id);
     if (!existing) {
       throw new Error(`Node not found: ${id}`);
     }
@@ -362,11 +414,13 @@ export class KnowledgeGraphStore {
    * In-memory backend cascades explicitly; Postgres uses ON DELETE CASCADE.
    */
   async deleteNode(id: string): Promise<void> {
+    if (await this.hiddenFromViewer(id)) return;
     await this.backend.deleteNode(id);
   }
 
   /** Soft-delete a node — sets archived_at, does not remove the row. */
   async archiveNode(id: string): Promise<void> {
+    if (await this.hiddenFromViewer(id)) return;
     return this.backend.archiveNode(id);
   }
 
@@ -377,16 +431,17 @@ export class KnowledgeGraphStore {
 
   /** Find all nodes of a given type */
   async findNodesByType(type: NodeType): Promise<KgNode[]> {
-    return this.backend.findNodesByType(type);
+    return (await this.backend.findNodesByType(type)).filter(n => canSee(n.audience));
   }
 
   /** Find nodes by label (case-insensitive exact match) */
   async findNodesByLabel(label: string): Promise<KgNode[]> {
-    return this.backend.findNodesByLabel(label);
+    return (await this.backend.findNodesByLabel(label)).filter(n => canSee(n.audience));
   }
 
   /** Atomically append an alias — see KnowledgeGraphBackend.addAlias for semantics. */
   async addAlias(nodeId: string, alias: string): Promise<boolean> {
+    if (await this.hiddenFromViewer(nodeId)) return false;
     return this.backend.addAlias(nodeId, alias);
   }
 
@@ -409,13 +464,31 @@ export class KnowledgeGraphStore {
       },
     };
 
+    await this.refuseHiddenEnd(edge);
     await this.backend.createEdge(edge);
+    await this.inheritAudience(edge.sourceNodeId, edge.targetNodeId);
     return edge;
+  }
+
+  /** An edge to a node the viewer cannot see is refused as if that node did not exist. */
+  private async refuseHiddenEnd(edge: { sourceNodeId: string; targetNodeId: string }): Promise<void> {
+    for (const id of [edge.sourceNodeId, edge.targetNodeId]) {
+      if (await this.hiddenFromViewer(id)) throw new Error(`Node not found: ${id}`);
+    }
+  }
+
+  /** The edges whose two ends the viewer may both see. */
+  private async visibleEdges(edges: KgEdge[]): Promise<KgEdge[]> {
+    if (!currentGraphViewer()) return edges;
+    const hidden = new Set<string>();
+    const ends = [...new Set(edges.flatMap(e => [e.sourceNodeId, e.targetNodeId]))];
+    await Promise.all(ends.map(async id => { if (await this.hiddenFromViewer(id)) hidden.add(id); }));
+    return edges.filter(e => !hidden.has(e.sourceNodeId) && !hidden.has(e.targetNodeId));
   }
 
   /** Get all edges where the node is either source or target */
   async getEdgesForNode(nodeId: string): Promise<KgEdge[]> {
-    return this.backend.getEdgesForNode(nodeId);
+    return this.visibleEdges(await this.backend.getEdgesForNode(nodeId));
   }
 
   /** Delete an edge by ID */
@@ -450,7 +523,10 @@ export class KnowledgeGraphStore {
         source: options.source,
       },
     };
-    return this.backend.upsertEdge(edge);
+    await this.refuseHiddenEnd(edge);
+    const result = await this.backend.upsertEdge(edge);
+    await this.inheritAudience(result.edge.sourceNodeId, result.edge.targetNodeId);
+    return result;
   }
 
   /**
@@ -459,7 +535,13 @@ export class KnowledgeGraphStore {
    */
   async traverse(startNodeId: string, options?: TraversalOptions): Promise<TraversalResult> {
     const maxDepth = options?.maxDepth ?? 3;
-    return this.backend.traverse(startNodeId, maxDepth);
+    if (await this.hiddenFromViewer(startNodeId)) return { nodes: [], edges: [] };
+    const found = await this.backend.traverse(startNodeId, maxDepth);
+    if (!currentGraphViewer()) return found;
+    // A hidden node ends the walk there: what lies beyond it is not reported either.
+    const nodes = found.nodes.filter(n => canSee(n.audience));
+    const seen = new Set(nodes.map(n => n.id));
+    return { nodes, edges: found.edges.filter(e => seen.has(e.sourceNodeId) && seen.has(e.targetNodeId)) };
   }
 
   /**
@@ -487,6 +569,7 @@ export class KnowledgeGraphStore {
       type: options?.type,
       entitiesOnly: options?.entitiesOnly,
       maxSensitivity: options?.maxSensitivity,
+      viewer: currentGraphViewer(),
     });
   }
 
@@ -519,8 +602,8 @@ class PostgresBackend implements KnowledgeGraphBackend {
     this.logger.debug({ nodeId: node.id, type: node.type, sensitivity: node.sensitivity }, 'kg: creating node');
     const embeddingStr = node.embedding ? `[${node.embedding.join(',')}]` : null;
     await this.pool.query(
-      `INSERT INTO kg_nodes (id, type, label, properties, embedding, confidence, decay_class, source, created_at, last_confirmed_at, sensitivity, aliases, identity_source, embedding_model)
-       VALUES ($1, $2, $3, $4, $5::vector, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      `INSERT INTO kg_nodes (id, type, label, properties, embedding, confidence, decay_class, source, created_at, last_confirmed_at, sensitivity, aliases, identity_source, embedding_model, audience)
+       VALUES ($1, $2, $3, $4, $5::vector, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         node.id,
         node.type,
@@ -536,6 +619,7 @@ class PostgresBackend implements KnowledgeGraphBackend {
         node.aliases,
         node.identitySource,
         embeddingModelFor(node),
+        node.audience ?? null,
       ],
     );
   }
@@ -571,8 +655,8 @@ class PostgresBackend implements KnowledgeGraphBackend {
       // identity_source is hardcoded 'label' rather than parameterised: the ON CONFLICT
       // predicate below must match the narrowed idx_kg_nodes_unique, and an anchored row
       // would not be in that index at all, so the upsert would silently always insert.
-      `INSERT INTO kg_nodes (id, type, label, properties, embedding, confidence, decay_class, source, created_at, last_confirmed_at, sensitivity, aliases, identity_source, embedding_model)
-       VALUES ($1, $2, $3, $4, $5::vector, $6, $7, $8, $9, $9, $10, $11, 'label', $12)
+      `INSERT INTO kg_nodes (id, type, label, properties, embedding, confidence, decay_class, source, created_at, last_confirmed_at, sensitivity, aliases, identity_source, embedding_model, audience)
+       VALUES ($1, $2, $3, $4, $5::vector, $6, $7, $8, $9, $9, $10, $11, 'label', $12, $13)
        ON CONFLICT (lower(label), type) WHERE type != 'fact' AND archived_at IS NULL AND identity_source = 'label'
        DO UPDATE SET
          confidence = GREATEST(kg_nodes.confidence, EXCLUDED.confidence),
@@ -591,6 +675,7 @@ class PostgresBackend implements KnowledgeGraphBackend {
         node.sensitivity,
         node.aliases,
         embeddingModelFor(node),
+        node.audience ?? null,
       ],
     );
     const row = result.rows[0];
@@ -621,7 +706,7 @@ class PostgresBackend implements KnowledgeGraphBackend {
     // via KnowledgeGraphStore.updateNode() are durably persisted to the DB.
     await this.pool.query(
       `UPDATE kg_nodes
-       SET label = $1, properties = $2, embedding = $3::vector, last_confirmed_at = $4, confidence = $5, sensitivity = $6, aliases = $7, embedding_model = $9
+       SET label = $1, properties = $2, embedding = $3::vector, last_confirmed_at = $4, confidence = $5, sensitivity = $6, aliases = $7, embedding_model = $9, audience = $10
        WHERE id = $8`,
       [
         node.label,
@@ -633,6 +718,7 @@ class PostgresBackend implements KnowledgeGraphBackend {
         node.aliases,
         id,
         embeddingModelFor(node),
+        node.audience ?? null,
       ],
     );
   }
@@ -944,6 +1030,13 @@ class PostgresBackend implements KnowledgeGraphBackend {
       extraClauses.push(`AND sensitivity = ANY($${params.length}::text[])`);
     }
 
+    // ADR-107: an agent does not see nodes limited to other agents. While no node is limited the clause is left out, so the
+    // plain search keeps its index; once one is, the search takes the exact-scan path below.
+    if (filters.viewer && (await this.pool.query<{ any: boolean }>('SELECT EXISTS (SELECT 1 FROM kg_nodes WHERE audience IS NOT NULL) AS any')).rows[0]?.any) {
+      params.push(filters.viewer.agentId);
+      extraClauses.push(`AND (audience IS NULL OR $${params.length}::text = ANY(audience))`);
+    }
+
     // Unfiltered: order by the distance operator, so the planner can use the HNSW index
     // (idx_kg_nodes_embedding). This is the plain memory-query path and must stay fast.
     //
@@ -1094,6 +1187,7 @@ interface PgNodeRow {
   aliases: string[];
   identity_source: string;
   embedding_model: string | null;
+  audience: string[] | null;
 }
 
 interface PgEdgeRow {
@@ -1131,6 +1225,7 @@ function pgRowToNode(row: PgNodeRow): KgNode {
     // column must not be mistaken for an anchored node, or callers would skip decay and
     // refuse adoption for a node that is in fact label-keyed. 'label' is the safe read.
     identitySource: row.identity_source === 'contact' ? 'contact' : 'label',
+    audience: row.audience ?? null,
   };
 }
 
@@ -1509,6 +1604,7 @@ class InMemoryBackend implements KnowledgeGraphBackend {
       // Apply type filter
       if (filters?.type && node.type !== filters.type) continue;
       if (filters?.entitiesOnly && node.type === 'fact') continue;
+      if (!canSee(node.audience, filters.viewer)) continue;
       // Apply sensitivity ceiling filter.
       // Nodes with unrecognized sensitivity values are treated as fail-closed:
       // indexOf returns -1, which is never <= any valid ceiling rank, so they
