@@ -64,6 +64,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Changed
 
+- **Replies on failure** — a reply now always lists any to-do or schedule change that failed. (ADR-110)
 - **Entity context cache** — calls made for an agent no longer use the shared cache. (ADR-107)
 - **Attachment reading** — Word, Excel, PowerPoint and scanned PDFs can now be read.
 - **Pasted screenshots** — the assistant now sees pictures pasted into email, not just attachments.

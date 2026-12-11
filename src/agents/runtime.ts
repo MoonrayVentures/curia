@@ -131,6 +131,7 @@ import {
   transcriptForNarration,
   type ReplyAudience,
 } from './delegation-failure-reply.js';
+import { isOutcomeTool, keyOf, labelOf, withNotDone, type NotDone } from './outcome-report.js';
 import { computeDelegateTimeoutMs } from './delegate-timeout.js';
 import { escalationRequester } from './task-escalation.js';
 import { isMessageSend } from './message-sends.js';
@@ -905,6 +906,8 @@ export class AgentRuntime {
     // Accumulate skill names across all tool-use turns so we can report them
     // on the agent.response event for audit and monitoring.
     const skillsCalled: string[] = [];
+    // Calls that failed on something the principal asked for; the reply must own up to each (ADR-110).
+    const notDone: NotDone[] = [];
     // Turns whose reply is checked against what actually ran, where the model can delegate: a turn with a budget sheet
     // attached, for any claim of work (ADR-068); any other message the owner types in the web chat, for claims about the
     // budget (ADR-079). A turn Curia starts itself, such as a late specialist result, is not checked.
@@ -2747,6 +2750,10 @@ export class AgentRuntime {
             } catch (err) {
               logger.warn({ err, agentId, toolName: toolCall.name }, 'identifier provenance: could not record a source-tool result');
             }
+            if (isOutcomeTool(toolCall.name)) {
+              const key = keyOf(toolCall.name, skillInput);
+              for (let i = notDone.length - 1; i >= 0; i--) if (notDone[i]!.key === key) notDone.splice(i, 1);
+            }
             return { content: resultContent };
           }
 
@@ -2759,6 +2766,10 @@ export class AgentRuntime {
           // Record for scheduler visibility (#1830) — distinct-skill cap + sanitised
           // error text (third-party bodies must not land unsanitised in last_run_context).
           recordFailedSkill(toolCall.name, result.error);
+          if (isOutcomeTool(toolCall.name)) {
+            const label = labelOf(skillInput);
+            notDone.push({ tool: toolCall.name, key: keyOf(toolCall.name, skillInput), error: sanitizeOutput(result.error), ...(label !== undefined && { label }) });
+          }
           const isDbFailure = result.errorType === 'DATABASE_UNAVAILABLE';
           const isAuthFailure = result.errorType === 'AUTH_FAILURE';
           const mismatchFromFailure = identityMismatchFromToolResult(toolCall.name, result);
@@ -3023,6 +3034,15 @@ export class AgentRuntime {
     if (unbackedClaim && !isResponseError && !skillsCalled.includes('delegate') && unbackedClaim(responseContent)) {
       logger.error({ agentId, conversationId }, 'Reply still claimed work no tool did — replaced with the truth');
       responseContent = UNBACKED_CLAIM_REPLY;
+    }
+
+    // The owner is told of every ask that failed (ADR-110), whether or not the model remembered to say so.
+    if (!isResponseError && notDone.length > 0 && failureAudience.audience === 'principal') {
+      const reported = withNotDone(responseContent, notDone);
+      if (reported !== responseContent) {
+        logger.warn({ agentId, conversationId, count: notDone.length }, 'Reply left out what was not done — added');
+        responseContent = reported;
+      }
     }
 
     // Lift NO_REPLY out of content before persist/publish so scheduler summaries
