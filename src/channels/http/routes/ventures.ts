@@ -9,6 +9,8 @@
 //   PUT    /api/ventures/nodes/:id/vision/draft             — {content, expectedRevision}: save the draft
 //   DELETE /api/ventures/nodes/:id/vision/draft             — throw the draft away
 //   POST   /api/ventures/nodes/:id/vision/adopt             — {expectedRevision}: the draft becomes the current version
+//   GET    /api/ventures/nodes/:id/graph-agents             — {agents, available}: who may see this project in the knowledge graph (ADR-109)
+//   PUT    /api/ventures/nodes/:id/graph-agents             — {agents}: replace that list
 //
 // Every route needs the signed-in owner (session cookie or the bootstrap secret). Nothing here is reachable by an agent.
 
@@ -16,6 +18,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from '../../../logger.js';
 import type { NodeStore } from '../../../ventures/node-store.js';
 import type { VisionStore } from '../../../ventures/vision-store.js';
+import type { ProjectGraphAgents } from '../../../ventures/graph-agents.js';
 import { VentureError } from '../../../ventures/venture-error.js';
 import { assertSecret, type SessionStore } from '../session-auth.js';
 import { isUuid } from '../../../util/uuid.js';
@@ -24,12 +27,18 @@ export interface VentureRouteOptions {
   logger: Logger;
   nodes: Pick<NodeStore, 'list' | 'get' | 'create' | 'update' | 'archive' | 'restore'>;
   vision: Pick<VisionStore, 'get' | 'getVersion' | 'saveDraft' | 'discardDraft' | 'adopt'>;
+  /** Who may see a project's node in the knowledge graph. Absent when there is no graph: the routes are then not served. */
+  graphAgents?: Pick<ProjectGraphAgents, 'get' | 'set'>;
+  /** The agents that can read the graph, to choose from. */
+  graphReaders?: () => Promise<Array<{ name: string; description: string }>>;
+  /** Called after a change the knowledge graph should follow: a project made, renamed, moved, put away, or its vision adopted. */
+  changed?: () => void;
   webAppBootstrapSecret: string | undefined;
   sessions: SessionStore;
 }
 
 export async function ventureRoutes(app: FastifyInstance, options: VentureRouteOptions): Promise<void> {
-  const { logger, nodes, vision, webAppBootstrapSecret, sessions } = options;
+  const { logger, nodes, vision, webAppBootstrapSecret, sessions, graphAgents, graphReaders, changed } = options;
   const RATE = { bodyLimit: 8 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   // A vision is up to 16,000 characters, which can be four bytes each once written out as JSON.
   const BIG = { bodyLimit: 128 * 1024, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
@@ -61,7 +70,9 @@ export async function ventureRoutes(app: FastifyInstance, options: VentureRouteO
     if (!owner(request, reply)) return reply;
     const { parentId, name, kind, timezone, fiscalYearStartMonth } = request.body ?? {};
     try {
-      return noStore(reply).status(201).send({ node: await nodes.create({ parentId, name, kind, timezone, fiscalYearStartMonth }) });
+      const node = await nodes.create({ parentId, name, kind, timezone, fiscalYearStartMonth });
+      changed?.();
+      return noStore(reply).status(201).send({ node });
     } catch (err) {
       return fail(reply, err);
     }
@@ -74,7 +85,9 @@ export async function ventureRoutes(app: FastifyInstance, options: VentureRouteO
     // Only the fields sent are changed; an absent one stays absent here so the store can tell it from null.
     const patch = Object.fromEntries(Object.entries({ parentId, name, kind, timezone, fiscalYearStartMonth, position }).filter(([, v]) => v !== undefined));
     try {
-      return noStore(reply).send({ node: await nodes.update(request.params.id, patch) });
+      const node = await nodes.update(request.params.id, patch);
+      changed?.();
+      return noStore(reply).send({ node });
     } catch (err) {
       return fail(reply, err);
     }
@@ -85,7 +98,9 @@ export async function ventureRoutes(app: FastifyInstance, options: VentureRouteO
       if (!owner(request, reply)) return reply;
       if (!needId(reply, request.params.id)) return reply;
       try {
-        return noStore(reply).send({ node: await nodes[action](request.params.id) });
+        const node = await nodes[action](request.params.id);
+        changed?.();
+        return noStore(reply).send({ node });
       } catch (err) {
         return fail(reply, err);
       }
@@ -141,9 +156,36 @@ export async function ventureRoutes(app: FastifyInstance, options: VentureRouteO
     try {
       const adopted = await vision.adopt(request.params.id, request.body?.expectedRevision);
       logger.info({ nodeId: request.params.id, version: adopted.version }, 'vision adopted by the owner');
+      changed?.();
       return noStore(reply).send({ current: adopted });
     } catch (err) {
       return fail(reply, err);
     }
   });
+
+  if (graphAgents && graphReaders) {
+    app.get<{ Params: { id: string } }>('/api/ventures/nodes/:id/graph-agents', RATE, async (request, reply) => {
+      if (!owner(request, reply)) return reply;
+      if (!needId(reply, request.params.id)) return reply;
+      try {
+        return noStore(reply).send({ agents: await graphAgents.get(request.params.id), available: await graphReaders() });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    });
+
+    app.put<{ Params: { id: string }; Body: { agents?: unknown } | undefined }>('/api/ventures/nodes/:id/graph-agents', RATE, async (request, reply) => {
+      if (!owner(request, reply)) return reply;
+      if (!needId(reply, request.params.id)) return reply;
+      try {
+        const available = await graphReaders();
+        const agents = await graphAgents.set(request.params.id, request.body?.agents, available.map(a => a.name));
+        logger.info({ nodeId: request.params.id, agents }, 'who may see a project in the knowledge graph changed');
+        changed?.();
+        return noStore(reply).send({ agents, available });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    });
+  }
 }

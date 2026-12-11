@@ -77,6 +77,7 @@ import { identityRoutes } from './routes/identity.js';
 import { projectContactRoutes } from './routes/project-contacts.js';
 import { ProjectContactsRepo } from '../../project-contacts/repo.js';
 import { ProjectGraphMirror } from '../../project-contacts/graph-mirror.js';
+import { ProjectGraphAgents } from '../../ventures/graph-agents.js';
 import { executiveRoutes } from './routes/executive.js';
 import { autonomyRoutes } from './routes/autonomy.js';
 import { historyRoutes } from './routes/history.js';
@@ -769,8 +770,20 @@ export class HttpAdapter implements Channel {
         taskRepo: this.config.taskRepo,
       });
       // Projects: the owner's businesses and their visions (ADR-085). Plain stores on the pool; no agent can reach them.
+      // The knowledge graph follows the projects (ADR-103, ADR-109). Made here so the Projects routes can ask it to catch up.
+      const graphMirror = this.config.entityMemory
+        ? new ProjectGraphMirror(pool, this.config.entityMemory, this.config.contactService, logger)
+        : undefined;
+      const { registryService } = this.config;
       await this.app.register(ventureRoutes, {
         logger, nodes: new NodeStore(pool), vision: new VisionStore(pool), webAppBootstrapSecret, sessions,
+        changed: () => graphMirror?.request(),
+        ...(graphMirror && registryService ? {
+          graphAgents: new ProjectGraphAgents(pool),
+          graphReaders: async () => (await registryService.list('agent'))
+            .filter(e => e.state === 'enabled' && (e.metadata?.pinnedTools ?? []).some(t => t === 'memory' || t === 'memory-query'))
+            .map(e => ({ name: e.name, description: e.metadata?.description ?? '' })),
+        } : {}),
       });
       // The mailboxes a project uses, on its Email tab (ADR-102). Needs the vault, where a grant id is written.
       if (this.config.secretsService) {
@@ -789,9 +802,6 @@ export class HttpAdapter implements Channel {
       // Files the owner attaches in the web chat (a business plan, a pro forma): kept 7 days unless filed to a business.
       await this.app.register(chatFileRoutes, { logger, files: new ChatFileStore(pool, logger), webAppBootstrapSecret, sessions });
       // Contacts on projects, and naming the organizations behind their email domains (ADR-103).
-      const graphMirror = this.config.entityMemory
-        ? new ProjectGraphMirror(pool, this.config.entityMemory, this.config.contactService, logger)
-        : undefined;
       // Catches up on assignments, renames and merges made since the last run.
       graphMirror?.request();
       await this.app.register(projectContactRoutes, {

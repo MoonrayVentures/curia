@@ -1,5 +1,5 @@
 name: project-manager
-version: "0.6.0"
+version: "0.7.0"
 role: specialist
 description: >-
   Project Manager for the PRINCIPAL. Reads each of the principal's businesses (vision, goals, quarterly rocks, tasks,
@@ -81,6 +81,8 @@ system_prompt: |
 pinned_skills:
   - ventures
   - request-clarification
+  # Reads the knowledge graph, where each project's node is limited to the agents the owner chose (ADR-109).
+  - memory-query
 allow_discovery: false
 error_budget:
   max_turns: 16
