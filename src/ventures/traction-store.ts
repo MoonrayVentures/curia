@@ -386,18 +386,39 @@ export class TractionStore {
   }
 
   /**
-   * Change a task: its words, owner or day, or finish, reopen or put it away. A finished task can only be reopened, and a
-   * cancelled one is final.
+   * Everything updateTask would refuse, said without changing anything: a proposal is tried out with this, so a card is
+   * never shown for a change that cannot be made. It uses the same checks as updateTask.
    */
-  async updateTask(taskId: string, patch: TaskInput): Promise<PlanTask> {
+  async checkTaskUpdate(taskId: string, patch: TaskInput): Promise<void> {
+    await this.readTaskPatch(taskId, patch);
+  }
+
+  /** The task as it stands and the patch checked, or the reason the patch cannot be made. */
+  private async readTaskPatch(taskId: string, patch: TaskInput): Promise<{ current: PlanTask; status: PlanTaskStatus | undefined; reopen: boolean }> {
     if (!isUuid(taskId)) throw new VentureError('A task id is required');
     const current = await this.planTask(taskId);
     const status = patch.status === undefined ? undefined : oneOf(patch.status, TASK_STATUSES, 'status');
+    if (patch.title !== undefined) title(patch.title, 'Task');
+    if (patch.description !== undefined) words(patch.description, 'The description', 2000);
+    if (patch.owner !== undefined) person(patch.owner);
+    if (patch.dueOn !== undefined && patch.dueOn !== null && patch.dueOn !== '') required(patch.dueOn, 'Due date');
     const finished = current.status === 'done' || current.status === 'cancelled';
     if (finished) {
       if (current.status === 'cancelled') throw new VentureError('That task was put away for good', 'conflict');
       const onlyReopen = status === 'open' && Object.keys(patch).every(k => k === 'status');
       if (!onlyReopen) throw new VentureError('That task is done. Reopen it to change it.', 'conflict');
+      return { current, status, reopen: true };
+    }
+    return { current, status, reopen: false };
+  }
+
+  /**
+   * Change a task: its words, owner or day, or finish, reopen or put it away. A finished task can only be reopened, and a
+   * cancelled one is final.
+   */
+  async updateTask(taskId: string, patch: TaskInput): Promise<PlanTask> {
+    const { current, status, reopen } = await this.readTaskPatch(taskId, patch);
+    if (reopen) {
       await this.tasks.reopenTask(taskId, 'Reopened by the owner', 'owner-console');
       return this.planTask(taskId);
     }

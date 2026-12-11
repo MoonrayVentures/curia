@@ -27,6 +27,22 @@ describe('reading what the assistant proposed', () => {
   });
 });
 
+describe('a change to an existing to-do', () => {
+  const id = '3f0c9d1e-7a52-4c8e-9b61-2d4e8f1a5c70';
+  it('needs a taskId from the overview and something to change, once per to-do', () => {
+    expect(() => readChanges([{ kind: 'todo_update', dueOn: '2027-01-31' }])).toThrow(/taskId/);
+    expect(() => readChanges([{ kind: 'todo_update', taskId: 'abc', dueOn: '2027-01-31' }])).toThrow(/taskId/);
+    expect(() => readChanges([{ kind: 'todo_update', taskId: id }])).toThrow(/say what to change/);
+    expect(() => readChanges([{ kind: 'todo_update', taskId: id, status: 'in_progress' }])).toThrow(/status must be/);
+    expect(() => readChanges([{ kind: 'todo_update', taskId: id, dueOn: '2027-01-31' }, { kind: 'todo_update', taskId: id, owner: 'owner' }])).toThrow(/already changed above/);
+    expect(readChanges([{ kind: 'todo_update', taskId: id, dueOn: '2027-01-31', status: 'done', bogus: 1 }])[0]).toEqual({ kind: 'todo_update', fields: { taskId: id, dueOn: '2027-01-31', status: 'done' } });
+  });
+  it('is described on the card by the to-do it changes and what happens to it', () => {
+    const v = view({ kind: 'todo_update', fields: { taskId: id, currentTitle: 'Review Alterna loan docs', dueOn: '2027-01-05', owner: 'curia', status: 'done' } }, 2);
+    expect(v).toMatchObject({ key: '2', kind: 'todo_update', title: 'Review Alterna loan docs', detail: 'owner curia, due 2027-01-05, mark done', editable: { dueOn: '2027-01-05' } });
+  });
+});
+
 describe('a vision change', () => {
   it('needs content, fills empty fields unless told to replace named sections, and comes once', () => {
     expect(() => readChanges([{ kind: 'vision' }])).toThrow(/needs its content/);

@@ -172,6 +172,34 @@ describeIf('projects: proposals from the assistant', () => {
     await expect(proposals.propose(CHAT, mine.id, '', [{ kind: 'task', title: 'Sneaky', owner: 'owner', goalId: goal.id }])).rejects.toThrow(/another business/);
   });
 
+  it('changes an existing to-do only when the owner says yes, and shows which to-do it is', async () => {
+    const b = await biz('TodoChange');
+    const todo = await traction.createTask({ todoNodeId: b.id }, { title: 'Review loan docs', owner: 'owner', dueOn: '2026-12-13' });
+    const made = await proposals.propose(CHAT, b.id, 'Move it', [{ kind: 'todo_update', taskId: todo.taskId, dueOn: '2027-01-31', owner: 'curia' }]);
+    expect(made.changes).toBe(1);
+    // Waiting: nothing has moved.
+    expect((await traction.todos(b.id))[0]).toMatchObject({ dueOn: '2026-12-13', owner: 'owner' });
+    expect((await proposals.pending(CHAT))!.changes[0]).toMatchObject({ kind: 'todo_update', title: 'Review loan docs', detail: 'owner curia, due 2027-01-31' });
+    await proposals.apply(made.id, CHAT);
+    expect((await traction.todos(b.id))[0]).toMatchObject({ title: 'Review loan docs', dueOn: '2027-01-31', owner: 'curia' });
+
+    const finish = await proposals.propose(CHAT, b.id, 'Done', [{ kind: 'todo_update', taskId: todo.taskId, status: 'done' }]);
+    await proposals.apply(finish.id, CHAT);
+    expect((await traction.todos(b.id))[0]!.status).toBe('done');
+    // A finished to-do cannot be changed by another proposal: refused when made.
+    await expect(proposals.propose(CHAT, b.id, '', [{ kind: 'todo_update', taskId: todo.taskId, dueOn: '2027-02-01' }])).rejects.toThrow(/done/);
+  });
+
+  it('will not change a to-do of another business, or a plan task', async () => {
+    const mine = await biz('TodoMine');
+    const theirs = await biz('TodoTheirs');
+    const todo = await traction.createTask({ todoNodeId: theirs.id }, { title: 'Theirs', owner: 'owner' });
+    await expect(proposals.propose(CHAT, mine.id, '', [{ kind: 'todo_update', taskId: todo.taskId, dueOn: '2027-01-31' }])).rejects.toThrow(/another business/);
+    const goal = await traction.createGoal(mine.id, { title: 'G', owner: 'owner', targetDate: '2027-12-31' });
+    const planTask = await traction.createTask({ goalId: goal.id }, { title: 'Plan task', owner: 'owner' });
+    await expect(proposals.propose(CHAT, mine.id, '', [{ kind: 'todo_update', taskId: planTask.taskId, dueOn: '2027-01-31' }])).rejects.toThrow(/no such to-do/i);
+  });
+
   it('rejects unknown kinds, a ref used before it is made, and too many changes', async () => {
     const b = await biz('Shapes');
     await expect(proposals.propose(CHAT, b.id, '', [{ kind: 'adopt-vision', title: 'x' }])).rejects.toThrow(/kind must be one of/);

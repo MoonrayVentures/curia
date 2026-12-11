@@ -26,7 +26,9 @@ import { buildStatements } from '../pro-forma/engine.js';
 import { calibrate, type Calibration } from '../pro-forma/calibration.js';
 
 export const MAX_CHANGES = 60;
-export const KINDS = ['goal', 'rock', 'task', 'todo', 'issue', 'measurable', 'vision', 'pro_forma'] as const;
+export const KINDS = ['goal', 'rock', 'task', 'todo', 'todo_update', 'issue', 'measurable', 'vision', 'pro_forma'] as const;
+/** What a to-do change may set it to: done and cancelled finish it, open brings back one that was finished. */
+export const TODO_UPDATE_STATUSES = ['open', 'done', 'cancelled'] as const;
 export type ChangeKind = (typeof KINDS)[number];
 export const PERIODS = ['weekly', 'monthly', 'quarterly', 'yearly'] as const;
 export const FILE_KINDS = ['business_plan', 'pro_forma', 'other'] as const;
@@ -82,6 +84,8 @@ export interface VentureProposer {
 
 type Tasks = Pick<TaskRepo, 'createManualTask' | 'announceManualTask' | 'updateTask' | 'reopenTask'>;
 type Announced = Parameters<TaskRepo['announceManualTask']>[0];
+/** A change to an existing to-do, made after the rest are kept: the task store cannot join a transaction. */
+interface Later { title: string; make: () => Promise<void> }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const FIELDS: Record<ChangeKind, readonly string[]> = {
@@ -89,6 +93,7 @@ const FIELDS: Record<ChangeKind, readonly string[]> = {
   rock: ['title', 'doneDefinition', 'owner', 'isCompanyRock', 'quarterStart', 'dueOn', 'goalId', 'goalRef'],
   task: ['title', 'description', 'owner', 'dueOn', 'rockId', 'rockRef', 'goalId', 'goalRef'],
   todo: ['title', 'description', 'owner', 'dueOn'],
+  todo_update: ['taskId', 'title', 'description', 'owner', 'dueOn', 'status'],
   issue: ['title', 'horizon', 'detail'],
   measurable: ['name', 'unit', 'currency', 'direction', 'target', 'targetHigh', 'owner', 'summable', 'timeAgg'],
   vision: ['content', 'mode', 'sections'],
@@ -109,6 +114,7 @@ const CHOICE_FIELDS: Record<ChangeKind, readonly string[]> = {
   rock: ['title', 'doneDefinition', 'quarterStart', 'dueOn'],
   task: ['title', 'dueOn'],
   todo: ['title', 'dueOn'],
+  todo_update: [],
   issue: ['title', 'detail'],
   measurable: ['target', 'targetHigh'],
   vision: VISION_FIELDS,
@@ -172,6 +178,16 @@ export function readChanges(input: unknown, fromFiles = false): ProposedChange[]
     const k = kind as ChangeKind;
     const fields = Object.fromEntries(FIELDS[k].flatMap(f => (raw[f] !== undefined && raw[f] !== null ? [[f, raw[f]]] : [])));
     const change: ProposedChange = { kind: k, fields };
+    if (k === 'todo_update') {
+      if (!isUuid(fields['taskId'])) throw new VentureError(`Change ${i + 1}: a to-do change needs the taskId from ventures-overview's to-dos`);
+      if (Object.keys(fields).length < 2) throw new VentureError(`Change ${i + 1}: say what to change on the to-do (title, description, owner, dueOn or status)`);
+      if (fields['status'] !== undefined && !(TODO_UPDATE_STATUSES as readonly unknown[]).includes(fields['status'])) {
+        throw new VentureError(`Change ${i + 1}: status must be one of ${TODO_UPDATE_STATUSES.join(', ')}`);
+      }
+      if (input.slice(0, i).some((c: unknown) => isObj(c) && c['kind'] === 'todo_update' && c['taskId'] === fields['taskId'])) {
+        throw new VentureError(`Change ${i + 1}: that to-do is already changed above; put all its changes in one`);
+      }
+    }
     if (k === 'pro_forma') {
       // Checked now with the store's own rules, so a card is never shown for assumptions it would refuse.
       cleanProForma(fields['assumptions'], fields['targets']);
@@ -245,6 +261,7 @@ export const EDITABLE: Record<ChangeKind, readonly string[]> = {
   rock: ['title', 'doneDefinition', 'quarterStart', 'dueOn'],
   task: ['title', 'dueOn'],
   todo: ['title', 'dueOn'],
+  todo_update: ['dueOn'],
   issue: ['title', 'horizon', 'detail'],
   measurable: ['name', 'target', 'targetHigh'],
   vision: [],
@@ -349,6 +366,16 @@ function line(c: ProposedChange): Pick<ChangeView, 'kind' | 'title' | 'detail'> 
     case 'rock': return { kind: c.kind, title: text(f['title']), detail: `${text(f['owner'])}, quarter from ${text(f['quarterStart'])}${f['goalRef'] !== undefined || f['goalId'] !== undefined ? ', under a goal' : ''}` };
     case 'task': return { kind: c.kind, title: text(f['title']), detail: `${text(f['owner'])}${f['dueOn'] !== undefined ? `, due ${text(f['dueOn'])}` : ''}, under a ${f['rockId'] !== undefined || f['rockRef'] !== undefined ? 'rock' : 'goal'}` };
     case 'todo': return { kind: c.kind, title: text(f['title']), detail: `${text(f['owner'])}${f['dueOn'] !== undefined ? `, due ${text(f['dueOn'])}` : ', due in a week'}` };
+    case 'todo_update': {
+      const parts = [
+        f['title'] !== undefined ? `renamed "${text(f['title'])}"` : '',
+        f['description'] !== undefined ? 'new description' : '',
+        f['owner'] !== undefined ? `owner ${text(f['owner'])}` : '',
+        f['dueOn'] !== undefined ? `due ${text(f['dueOn'])}` : '',
+        f['status'] === 'done' ? 'mark done' : f['status'] === 'cancelled' ? 'put away' : f['status'] === 'open' ? 'reopen' : '',
+      ].filter(Boolean);
+      return { kind: c.kind, title: text(f['currentTitle']) || 'A to-do', detail: parts.join(', ') };
+    }
     case 'issue': return { kind: c.kind, title: text(f['title']), detail: text(f['horizon']).replace('_', ' ') };
     case 'measurable': {
       const target = f['target'] !== undefined ? `, target ${String(f['target'])}${f['targetHigh'] !== undefined ? ` to ${String(f['targetHigh'])}` : ''}` : '';
@@ -411,6 +438,7 @@ export class VentureProposalStore {
     const sourceFiles = await this.readSourceFiles(conversationId, sourceFilesInput);
     const changes = readChanges(input, sourceFiles.length > 0);
     const note = words(summary, 'The summary', 500);
+    await this.nameTodos(nodeId, changes);
     const proForma = changes.find(c => c.kind === 'pro_forma');
     if (proForma) {
       const sheets = sourceFiles.filter(f => f.kind === 'pro_forma');
@@ -445,6 +473,19 @@ export class VentureProposalStore {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  /** Puts each changed to-do's present title on its change, so the card says which to-do it is. Refuses one that is not this business's. */
+  private async nameTodos(nodeId: string, changes: ProposedChange[]): Promise<void> {
+    for (const [i, c] of changes.entries()) {
+      if (c.kind !== 'todo_update') continue;
+      const found = await this.pool.query<{ title: string; node_id: string; kind: string }>(
+        `SELECT t.title, l.node_id, l.kind FROM venture_task_links l JOIN tasks t ON t.id = l.task_id WHERE l.task_id = $1`, [c.fields['taskId']]);
+      const row = found.rows[0];
+      if (!row || row.kind !== 'todo') throw new VentureError(`Change ${i + 1}: no such to-do. Use a taskId from ventures-overview`, 'not_found');
+      if (row.node_id !== nodeId) throw new VentureError(`Change ${i + 1}: that to-do belongs to another business`);
+      c.fields['currentTitle'] = row.title;
     }
   }
 
@@ -603,6 +644,7 @@ export class VentureProposalStore {
       throw new VentureError(`${open} ${open === 1 ? 'question is' : 'questions are'} still open where the files disagree. Choose a value on the card, or untick ${open === 1 ? 'that item' : 'those items'}, first.`, 'conflict');
     }
     let announced: Announced[];
+    const later: Later[] = [];
     let filed = 0;
     try {
       announced = await inOneTransaction(this.pool, async (shared) => {
@@ -610,7 +652,7 @@ export class VentureProposalStore {
         const taken = await shared.query(
           `UPDATE venture_proposals SET status = 'applied', decided_at = now() WHERE id = $1 AND status = 'pending' AND expires_at > now()`, [id]);
         if (!taken.rowCount) throw new VentureError('That proposal is no longer waiting', 'conflict');
-        const made = await this.make(shared as DbPool, found.node_id, making, found.source_files.length > 0 ? found.id : undefined);
+        const made = await this.make(shared as DbPool, found.node_id, making, found.source_files.length > 0 ? found.id : undefined, later);
         // The files go with the changes: kept together, or neither.
         filed = (await this.file(shared, found, conversationId)).filed;
         return made;
@@ -629,7 +671,22 @@ export class VentureProposalStore {
         this.logger.error({ err }, 'ventures: a task made from a proposal could not be announced');
       }
     }
+    // Changes to existing to-dos: checked inside the transaction, made now. Say plainly if one of them fails.
+    for (const [n, change] of later.entries()) {
+      try {
+        await change.make();
+      } catch (err) {
+        this.logger.error({ err, proposalId: id }, 'ventures: a to-do change from a proposal failed after the rest were made');
+        const left = later.slice(n).map(c => `"${c.title}"`).join(', ');
+        throw new VentureError(`Everything else was made, but changing ${left} failed${err instanceof VentureError ? `: ${err.message}` : ''}. Ask again for ${later.length - n === 1 ? 'that change' : 'those changes'}.`, 'conflict');
+      }
+    }
     return { applied: making.length, business: found.business, filed };
+  }
+
+  /** The to-do store on its own connection, for the changes made once a proposal's transaction has been kept. */
+  private afterwards(): TractionStore {
+    return new TractionStore(this.pool, this.tasks, this.timezone);
   }
 
   private async run(nodeId: string, changes: ProposedChange[], outcome: 'commit' | 'rollback', importRef?: string | null): Promise<void> {
@@ -641,8 +698,9 @@ export class VentureProposalStore {
    * `importRef` is set (the proposal's id, or null on a trial run) when the proposal was made from attached files: its
    * issues are then marked as coming from an import.
    */
-  private async make(pool: DbPool, nodeId: string, changes: ProposedChange[], importRef?: string | null): Promise<Announced[]> {
+  private async make(pool: DbPool, nodeId: string, changes: ProposedChange[], importRef?: string | null, later?: Later[]): Promise<Announced[]> {
     const announced: Announced[] = [];
+    const afterwards = (): TractionStore => this.afterwards();
     const tasks: Tasks = {
       createManualTask: (input, client) => this.tasks.createManualTask(input, client),
       announceManualTask: async (task) => { announced.push(task); },
@@ -701,6 +759,18 @@ export class VentureProposalStore {
         case 'todo':
           await traction.createTask({ todoNodeId: nodeId }, f);
           break;
+        case 'todo_update': {
+          const taskId = f['taskId'] as string;
+          const link = await pool.query<{ node_id: string; kind: string }>(`SELECT node_id, kind FROM venture_task_links WHERE task_id = $1`, [taskId]);
+          if (!link.rows[0] || link.rows[0].kind !== 'todo') throw new VentureError('No such to-do', 'not_found');
+          if (link.rows[0].node_id !== nodeId) throw new VentureError('That to-do belongs to another business');
+          const patch = without(f, ['taskId', 'currentTitle']);
+          await traction.checkTaskUpdate(taskId, patch);
+          // The task store works on its own connection, so the change is made once the others are kept, not inside the
+          // transaction. Everything it could refuse has been checked above.
+          later?.push({ title: text(f['currentTitle']) || 'a to-do', make: () => afterwards().updateTask(taskId, patch).then(() => undefined) });
+          break;
+        }
         case 'issue':
           if (importRef === undefined) await issues.create(nodeId, { ...f, raisedBy: 'curia' });
           else await issues.createFrom(nodeId, { ...f, raisedBy: 'curia' }, { source: 'import', sourceRef: importRef });
