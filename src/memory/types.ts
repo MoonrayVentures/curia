@@ -96,6 +96,8 @@ export interface KgNode {
   // Which anchor identifies this node (ADR-040). See IdentitySource above.
   // Only ever moves 'label' → 'contact', via anchorNode().
   identitySource: IdentitySource;
+  // Agents allowed to see this node (ADR-107). Absent or null: any agent. A list: only those agents.
+  audience?: string[] | null;
 }
 
 // -- Knowledge Graph Edge --

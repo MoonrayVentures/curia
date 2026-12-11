@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Limited graph nodes** — a graph node can be limited to named agents; others cannot see it. (ADR-107)
 - **Suggested to-dos from email** — switch on per mailbox; nothing is added unapproved. (ADR-106)
 - **Project to-dos by message** — ask your assistant; the Project Manager adds them. (ADR-105)
 - **Tasks by project** — the Tasks page names each task's project and filters.
@@ -62,6 +63,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Changed
 
+- **Entity context cache** — calls made for an agent no longer use the shared cache. (ADR-107)
 - **Attachment reading** — Word, Excel, PowerPoint and scanned PDFs can now be read.
 - **Pasted screenshots** — the assistant now sees pictures pasted into email, not just attachments.
 - **Assistant's inbox** — mail is marked read once handled; held or failed replies stay unread.

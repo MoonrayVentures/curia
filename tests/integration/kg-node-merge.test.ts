@@ -510,6 +510,21 @@ describeIf('KG node merge (#2233)', () => {
     expect((await nodeRow(ev))!.archived_at).not.toBeNull();
   });
 
+  // -- ADR-107: nodes limited to different agents ---------------------------
+
+  it('refuses to merge nodes limited to different agents, in preview and apply, and changes nothing', async () => {
+    const s = await node('person', 'Audience S');
+    const a = await node('person', 'Audience A');
+    await pool.query(`UPDATE kg_nodes SET audience = ARRAY['project-manager'] WHERE id = $1`, [a]);
+    await expect(service.preview(s, a)).rejects.toBeInstanceOf(InvalidResolutionError);
+    await expect(service.apply({ survivorId: s, absorbedId: a, planToken: 'x', resolutions: {}, actor: null }))
+      .rejects.toBeInstanceOf(InvalidResolutionError);
+    expect((await nodeRow(a))!.archived_at).toBeNull();
+    // The same list on both sides is fine.
+    await pool.query(`UPDATE kg_nodes SET audience = ARRAY['project-manager'] WHERE id = $1`, [s]);
+    await expect(service.preview(s, a)).resolves.toBeTruthy();
+  });
+
   // -- 6. stale token -------------------------------------------------------
 
   it('refuses a stale plan token with nothing changed', async () => {

@@ -33,6 +33,7 @@
 //   failed     — assembly threw. Classified as retryable or not; never evidence the
 //                contact is unknown (#1702).
 
+import { currentGraphViewer } from '../memory/graph-viewer.js';
 import type { DbPool } from '../db/connection.js';
 import type { Logger } from '../logger.js';
 import type { EntityContext, EntityFact, ConnectedAccount, EntityRelationship } from './types.js';
@@ -98,6 +99,17 @@ type AssembleOutcome =
  * Assembles EntityContext payloads from the database.
  * Holds a simple TTL cache to avoid redundant queries within a conversation.
  */
+/**
+ * ADR-107: a node limited to named agents is left out of what another agent is told about an entity. Outside any graph
+ * viewer (internal callers) nothing is left out. The clause uses $2 only when a viewer is set, so `viewerParams` goes with it.
+ */
+const viewerClause = (alias: string): string => (currentGraphViewer()
+  ? `AND (${alias}audience IS NULL OR $2::text = ANY(${alias}audience))` : '');
+function viewerParams(id: string): unknown[] {
+  const viewer = currentGraphViewer();
+  return viewer ? [id, viewer.agentId] : [id];
+}
+
 export class EntityContextAssembler {
   private cache = new Map<string, CacheEntry>();
 
@@ -139,7 +151,10 @@ export class EntityContextAssembler {
       // includeRelationships=false requests prevents a partial payload from being served
       // to a later caller that wants the full payload (and vice versa).
       try {
-        const cached = includeRelationships ? this.getFromCache(id) : undefined;
+        // ADR-107: what an agent is told depends on which agent it is, and the cache is keyed by entity alone, so a
+        // call made for an agent neither reads nor fills it.
+        const useCache = includeRelationships && !currentGraphViewer();
+        const cached = useCache ? this.getFromCache(id) : undefined;
         if (cached) {
           // Archival is a correctness boundary (#1707): a payload cached before
           // DreamEngine (or contact deletion) archived the node must not be served.
@@ -155,7 +170,7 @@ export class EntityContextAssembler {
         const outcome = await this.assembleOneClassified(id, includeRelationships);
         if (outcome.kind === 'assembled') {
           if (includeRelationships) {
-            this.putInCache(id, outcome.context);
+            if (useCache) this.putInCache(id, outcome.context);
           }
           entities.push(outcome.context);
         } else if (outcome.kind === 'nodeless') {
@@ -509,8 +524,8 @@ export class EntityContextAssembler {
       // turns) and land in `nodeless` with cause archived — the same #1694 silence
       // class as the contactIds path. Unanchored archived nodes stay unresolved.
       const nodeResult = await this.pool.query<{ id: string; archived: boolean }>(
-        'SELECT id, (archived_at IS NOT NULL) AS archived FROM kg_nodes WHERE id = $1',
-        [id],
+        `SELECT id, (archived_at IS NOT NULL) AS archived FROM kg_nodes WHERE id = $1 ${viewerClause('')}`,
+        viewerParams(id),
       );
       if (nodeResult.rows.length > 0) {
         const nodeRow = nodeResult.rows[0]!;
@@ -560,8 +575,8 @@ export class EntityContextAssembler {
 
   private async getKgNode(id: string): Promise<KgNodeRow | undefined> {
     const result = await this.pool.query<KgNodeRow>(
-      'SELECT id, type, label, properties FROM kg_nodes WHERE id = $1 AND archived_at IS NULL',
-      [id],
+      `SELECT id, type, label, properties FROM kg_nodes WHERE id = $1 AND archived_at IS NULL ${viewerClause('')}`,
+      viewerParams(id),
     );
     return result.rows[0];
   }
@@ -569,8 +584,8 @@ export class EntityContextAssembler {
   /** True when the node exists and has not been archived. Used to reject stale cache hits. */
   private async isLiveKgNode(id: string): Promise<boolean> {
     const result = await this.pool.query<{ id: string }>(
-      'SELECT id FROM kg_nodes WHERE id = $1 AND archived_at IS NULL',
-      [id],
+      `SELECT id FROM kg_nodes WHERE id = $1 AND archived_at IS NULL ${viewerClause('')}`,
+      viewerParams(id),
     );
     return result.rows.length > 0;
   }
@@ -591,6 +606,7 @@ export class EntityContextAssembler {
          AND n.type = 'fact'
          AND e.archived_at IS NULL
          AND n.archived_at IS NULL
+         ${viewerClause('n.')}
        UNION ALL
        SELECT n.label, n.properties, n.confidence, n.last_confirmed_at
        FROM kg_edges e
@@ -599,8 +615,9 @@ export class EntityContextAssembler {
          AND e.type = 'relates_to'
          AND n.type = 'fact'
          AND e.archived_at IS NULL
-         AND n.archived_at IS NULL`,
-      [entityNodeId],
+         AND n.archived_at IS NULL
+         ${viewerClause('n.')}`,
+      viewerParams(entityNodeId),
     );
 
     return result.rows.map((row) => {
@@ -691,6 +708,7 @@ export class EntityContextAssembler {
          AND n.type != 'fact'
          AND e.archived_at IS NULL
          AND n.archived_at IS NULL
+         ${viewerClause('n.')}
        UNION ALL
        SELECT
          e.type AS edge_type,
@@ -703,8 +721,9 @@ export class EntityContextAssembler {
        WHERE e.target_node_id = $1
          AND n.type != 'fact'
          AND e.archived_at IS NULL
-         AND n.archived_at IS NULL`,
-      [entityNodeId],
+         AND n.archived_at IS NULL
+         ${viewerClause('n.')}`,
+      viewerParams(entityNodeId),
     );
 
     return result.rows.map((row) => ({

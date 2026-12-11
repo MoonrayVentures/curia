@@ -91,6 +91,7 @@ import type { StoreFactOptions } from '../memory/types.js';
 import { createMemoryStore } from '../bus/events.js';
 import type { NylasCalendarClient } from '../channels/calendar/nylas-calendar-client.js';
 import type { EntityContextAssembler } from '../entity-context/assembler.js';
+import { withGraphViewer } from '../memory/graph-viewer.js';
 import { AutonomyService } from '../autonomy/autonomy-service.js';
 import type { AutonomyConfig } from '../autonomy/autonomy-service.js';
 import { HUMAN_SEND_SKILLS, isSpotCheckOrAbove, type AutonomyGating } from '../autonomy/band-policy.js';
@@ -3026,7 +3027,7 @@ export class ExecutionLayer {
           // because the invocation timeout race (further below) hasn't been set up yet.
           let enrichmentTimer: NodeJS.Timeout | undefined;
           const enrichmentResult = await Promise.race([
-            this.entityContextAssembler.assembleMany(idsToEnrich, { includeRelationships: true }),
+            withGraphViewer(options?.agentId, () => this.entityContextAssembler!.assembleMany(idsToEnrich, { includeRelationships: true })),
             new Promise<never>((_, reject) => {
               enrichmentTimer = setTimeout(
                 () => reject(new Error(`entity_enrichment timed out after ${manifest.timeout}ms`)),
@@ -3105,7 +3106,8 @@ export class ExecutionLayer {
       // Transient DB faults are classified below as DATABASE_UNAVAILABLE so the
       // runtime can degrade without burning the consecutive-error budget.
       const result = await Promise.race([
-        handler.execute(ctx),
+        // The graph reads and writes this tool makes are checked against the calling agent (ADR-107).
+        withGraphViewer(options?.agentId, () => handler.execute(ctx)),
         timeoutPromise,
       ]);
 
