@@ -4330,6 +4330,7 @@ table.records-table tbody tr.active td { background: transparent; }
 .bud-dotmark { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--app-fg-muted); }
 .bud-tile-blue .bud-dotmark { background: var(--viz-1); }
 .bud-tile-aqua .bud-dotmark { background: var(--viz-3); }
+.bud-tile-amber .bud-dotmark { background: var(--viz-4); }
 .bud-tile-violet .bud-dotmark { background: var(--viz-7); }
 .bud-tile-alert { border-color: var(--app-destructive); background: color-mix(in srgb, var(--app-destructive) 12%, var(--app-card)); }
 .bud-tile-alert .bud-dotmark, .bud-dotmark.is-bad { background: var(--app-destructive); }

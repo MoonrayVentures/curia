@@ -7,7 +7,7 @@ import { actionItems, cashCents, categorySegments, change, columnOf, inRange, ty
 import type { DashboardData } from './budget-data.js';
 import { displayName, formatCents, formatMonth, type PeriodCompare } from './budget-utils.js';
 
-type Tone = 'blue' | 'aqua' | 'violet' | 'alert' | 'plain';
+type Tone = 'blue' | 'aqua' | 'amber' | 'violet' | 'alert' | 'plain';
 
 function Tile({ label, value, hint, tone, href }: { label: string; value: string; hint?: string; tone: Tone; href: string }) {
   return (
@@ -29,6 +29,8 @@ export function Tiles({ data }: { data: DashboardData }) {
       <Tile label="Net worth" tone="blue" href="#bud-networth" value={known ? formatCents(totals.netCents) : '—'}
         hint={known ? `${formatCents(totals.assetsCents)} owned` : 'Add balances'} />
       <Tile label="Cash" tone="aqua" href="#bud-networth" value={known ? formatCents(cashCents(netWorth)) : '—'} hint="In cash accounts" />
+      {/* Cash and investments together (the RRSP is an investment account): the same figure as "Total savings" under Net worth. */}
+      <Tile label="Savings" tone="amber" href="#bud-networth" value={known ? formatCents(totals.savingsCents) : '—'} hint="Cash and investments, RRSP included" />
       <Tile label="Owed" tone="violet" href="#bud-networth" value={known ? formatCents(totals.debtsCents) : '—'} hint="Cards, loans and mortgages" />
       <Tile label="To categorise" tone={waiting > 0 ? 'alert' : 'plain'} href={`/budget/categorize?month=${summary.month}`} value={String(waiting)} hint={formatMonth(summary.month)} />
     </div>
