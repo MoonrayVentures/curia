@@ -106,3 +106,57 @@ describe('/api/ventures', () => {
     expect([res.statusCode, res.json()]).toEqual([409, { error: 'The draft changed since you opened it.' }]);
   });
 });
+
+describe('/api/ventures/nodes/:id/graph-agents (ADR-109)', () => {
+  const url = `/api/ventures/nodes/${ID}/graph-agents`;
+  const readers = [{ name: 'contacts', description: 'People' }, { name: 'project-manager', description: 'Projects' }];
+  async function withGraph(over: Record<string, unknown> = {}) {
+    const graphAgents = { get: vi.fn(async () => ['project-manager']), set: vi.fn(async (_id: string, agents: unknown) => agents as string[]), ...over };
+    const changed = vi.fn();
+    const a = Fastify();
+    const nodes = { list: vi.fn(), get: vi.fn(), create: vi.fn(async () => ({ id: ID })), update: vi.fn(async () => ({ id: ID })), archive: vi.fn(async () => ({ id: ID })), restore: vi.fn(async () => ({ id: ID })) };
+    await a.register(ventureRoutes, {
+      logger, nodes: nodes as never, vision: {} as never, webAppBootstrapSecret: SECRET, sessions: new Map() as SessionStore,
+      graphAgents: graphAgents as never, graphReaders: async () => readers, changed,
+    });
+    return { a, graphAgents, changed };
+  }
+
+  it('is for the owner only', async () => {
+    const { a, graphAgents } = await withGraph();
+    expect((await a.inject({ method: 'GET', url })).statusCode).toBe(401);
+    expect((await a.inject({ method: 'PUT', url, payload: { agents: [] } })).statusCode).toBe(401);
+    expect(graphAgents.get).not.toHaveBeenCalled();
+    expect(graphAgents.set).not.toHaveBeenCalled();
+  });
+
+  it('gives the list and the agents to choose from, and saves a new list, telling the graph to follow', async () => {
+    const { a, graphAgents, changed } = await withGraph();
+    expect((await a.inject({ method: 'GET', url, headers: auth })).json()).toEqual({ agents: ['project-manager'], available: readers });
+    const put = await a.inject({ method: 'PUT', url, headers: auth, payload: { agents: ['contacts'] } });
+    expect(put.json()).toEqual({ agents: ['contacts'], available: readers });
+    expect(graphAgents.set).toHaveBeenCalledWith(ID, ['contacts'], ['contacts', 'project-manager']);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on a refusal and does not tell the graph to follow', async () => {
+    const { a, changed } = await withGraph({ set: vi.fn(async () => { throw new VentureError('x cannot read the knowledge graph'); }) });
+    const put = await a.inject({ method: 'PUT', url, headers: auth, payload: { agents: ['x'] } });
+    expect([put.statusCode, put.json()]).toEqual([400, { error: 'x cannot read the knowledge graph' }]);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('is not served when there is no knowledge graph', async () => {
+    const { a } = await app();
+    expect((await a.inject({ method: 'GET', url, headers: auth })).statusCode).toBe(404);
+  });
+
+  it('asks the graph to follow a project made, renamed, put away or brought back', async () => {
+    const { a, changed } = await withGraph();
+    await a.inject({ method: 'POST', url: '/api/ventures/nodes', headers: auth, payload: { name: 'x' } });
+    await a.inject({ method: 'PATCH', url: `/api/ventures/nodes/${ID}`, headers: auth, payload: { name: 'y' } });
+    await a.inject({ method: 'POST', url: `/api/ventures/nodes/${ID}/archive`, headers: auth });
+    await a.inject({ method: 'POST', url: `/api/ventures/nodes/${ID}/restore`, headers: auth });
+    expect(changed).toHaveBeenCalledTimes(4);
+  });
+});

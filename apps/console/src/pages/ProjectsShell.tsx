@@ -8,7 +8,7 @@ import { PERSONAL_TABS, ventureClient, type NodeKind, type VentureLoad } from '.
 import { ProjectsAssistant } from './chat/ProjectsAssistant.js';
 import '../styles/projects.css';
 
-export type ProjectsTab = 'overview' | 'vision' | 'proforma' | 'rocks' | 'todos' | 'issues' | 'scorecard' | 'meeting' | 'files' | 'mailboxes' | 'contacts' | 'data' | 'suggestions';
+export type ProjectsTab = 'overview' | 'vision' | 'proforma' | 'rocks' | 'todos' | 'issues' | 'scorecard' | 'meeting' | 'files' | 'mailboxes' | 'contacts' | 'access' | 'data' | 'suggestions';
 
 type NodeTab = Exclude<ProjectsTab, 'overview' | 'data' | 'suggestions'>;
 const NODE_TABS: Array<{ tab: NodeTab; label: string; to: `/projects/$nodeId/${NodeTab}` }> = [
@@ -22,6 +22,7 @@ const NODE_TABS: Array<{ tab: NodeTab; label: string; to: `/projects/$nodeId/${N
   { tab: 'files', label: 'Files', to: '/projects/$nodeId/files' },
   { tab: 'mailboxes', label: 'Email', to: '/projects/$nodeId/mailboxes' },
   { tab: 'contacts', label: 'Contacts', to: '/projects/$nodeId/contacts' },
+  { tab: 'access', label: 'Agent access', to: '/projects/$nodeId/access' },
 ];
 const keptByPersonal = (tab: ProjectsTab): boolean => (PERSONAL_TABS as readonly string[]).includes(tab);
 

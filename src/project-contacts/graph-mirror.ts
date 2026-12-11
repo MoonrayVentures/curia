@@ -1,7 +1,8 @@
-// graph-mirror.ts — copies project membership into the knowledge graph (ADR-103).
+// graph-mirror.ts — copies projects into the knowledge graph (ADR-103, ADR-109).
 //
-// `project_contacts` is the record. This makes the graph match it: one `project` node per project that has
-// contacts, and one edge from each contact's node to it. It only ever removes edges it wrote itself, so a
+// The project tables are the record. This makes the graph match them: one `project` node per project, with its purpose
+// line and a `belongs_to` edge to its parent, one edge from each contact's node to the projects they are on, and the
+// list of agents the owner allows to see each node (ADR-107). It only ever removes edges it wrote itself, so a
 // relationship learned from a conversation is left alone.
 
 import type { Pool } from 'pg';
@@ -13,6 +14,8 @@ import type { ContactRole } from './repo.js';
 
 const SOURCE = 'project-contacts';
 const MARK = 'project_contacts';
+const TREE_MARK = 'project_tree';
+const PURPOSE_LIMIT = 300;
 
 const EDGE_FOR_ROLE: Partial<Record<ContactRole, EdgeType>> = { team: 'works_on', advisor: 'advises', investor: 'invested_in' };
 
@@ -25,7 +28,7 @@ export class ProjectGraphMirror {
 
   constructor(
     private readonly pool: Pool,
-    private readonly memory: Pick<EntityMemory, 'createEntity' | 'getEntity' | 'updateNode' | 'upsertEdge' | 'deleteEdge'>,
+    private readonly memory: Pick<EntityMemory, 'createEntity' | 'getEntity' | 'updateNode' | 'upsertEdge' | 'deleteEdge' | 'setAudience'>,
     private readonly contacts: Pick<ContactService, 'ensureKgNode'>,
     private readonly logger: Logger,
   ) {}
@@ -46,6 +49,57 @@ export class ProjectGraphMirror {
   async idle(): Promise<void> { await this.running; }
 
   async sync(): Promise<void> {
+    await this.syncProjects();
+    await this.syncContacts();
+  }
+
+  /** A node for every live project: its words, its place under its parent, and who may see it. */
+  private async syncProjects(): Promise<void> {
+    const { rows } = await this.pool.query<{ id: string; parent_id: string | null; kind: string; purpose: string | null; graph_agents: string[] }>(
+      `SELECT v.id, v.parent_id, v.kind, v.graph_agents,
+              (SELECT x.content->'coreFocus'->>'purpose' FROM venture_vision_versions x WHERE x.node_id = v.id AND x.status = 'current') AS purpose
+       FROM venture_nodes v WHERE v.archived_at IS NULL ORDER BY v.created_at, v.id`);
+    const nodes = await this.projectNodes(rows.map(r => r.id));
+    const wantedTree = new Map<string, { child: string; parent: string }>();
+    for (const row of rows) {
+      const node = nodes.get(row.id);
+      if (!node) continue;
+      try {
+        await this.describeNode(node, row.kind, row.purpose, row.graph_agents);
+      } catch (err) {
+        this.logger.error({ err, projectId: row.id }, 'projects: could not update a project in the knowledge graph');
+      }
+      const parent = row.parent_id ? nodes.get(row.parent_id) : undefined;
+      if (parent) wantedTree.set(`${node}|${parent}`, { child: node, parent });
+    }
+    const { rows: written } = await this.pool.query<{ id: string; child: string; parent: string }>(
+      `SELECT id, source_node_id AS child, target_node_id AS parent FROM kg_edges WHERE properties->>'mirror' = $1 AND archived_at IS NULL`, [TREE_MARK]);
+    const present = new Set<string>();
+    for (const edge of written) {
+      if (wantedTree.has(`${edge.child}|${edge.parent}`)) present.add(`${edge.child}|${edge.parent}`);
+      else await this.memory.deleteEdge(edge.id);
+    }
+    for (const [key, edge] of wantedTree) {
+      if (present.has(key)) continue;
+      try { await this.memory.upsertEdge(edge.child, edge.parent, 'belongs_to', { mirror: TREE_MARK }, SOURCE, 1, 'permanent'); }
+      catch (err) { this.logger.error({ err, ...edge }, 'projects: could not place a project under its parent in the knowledge graph'); }
+    }
+  }
+
+  /** Sets the node's kind and purpose line, and limits it to the agents the owner chose. */
+  private async describeNode(nodeId: string, kind: string, purpose: string | null, agents: string[]): Promise<void> {
+    const node = await this.memory.getEntity(nodeId);
+    if (!node) return;
+    const line = (purpose ?? '').replace(/\s+/g, ' ').trim().slice(0, PURPOSE_LIMIT);
+    const properties = { ...(node.properties ?? {}), projectKind: kind, ...(line ? { purpose: line } : {}) };
+    if (!line) delete (properties as Record<string, unknown>)['purpose'];
+    if (JSON.stringify(properties) !== JSON.stringify(node.properties ?? {})) await this.memory.updateNode(nodeId, { properties });
+    const wanted = [...new Set(agents)].sort();
+    const have = node.audience ?? null;
+    if (have === null || have.length !== wanted.length || have.some((a, i) => a !== wanted[i])) await this.memory.setAudience(nodeId, wanted);
+  }
+
+  private async syncContacts(): Promise<void> {
     const { rows: links } = await this.pool.query<{ project_id: string; contact_id: string; role: ContactRole | null; kg_node_id: string | null }>(
       `SELECT l.project_id, l.contact_id, l.role, c.kg_node_id
        FROM project_contacts l JOIN contacts c ON c.id = l.contact_id`);

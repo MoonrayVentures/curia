@@ -219,6 +219,11 @@ export class EntityMemory {
     return this.store.archiveNode(nodeId);
   }
 
+  /** Limits a node to the named agents, or to everyone with null (ADR-107). Internal code only: a call made for an agent is refused. */
+  async setAudience(id: string, audience: string[] | null): Promise<void> {
+    await this.store.setAudience(id, audience);
+  }
+
   /** Retrieve an entity node by ID. Returns undefined if not found. */
   async getEntity(id: string): Promise<KgNode | undefined> {
     return this.store.getNode(id);

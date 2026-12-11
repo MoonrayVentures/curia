@@ -15,6 +15,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Added
 
+- **Projects in the knowledge graph** — every project, its parent and purpose; you choose which agents see it. (ADR-109)
 - **Limited graph nodes** — a graph node can be limited to named agents; others cannot see it. (ADR-107)
 - **Budget: Savings tile** — the Overview shows cash plus investments, RRSP included, beside Cash.
 - **Suggested to-dos from email** — switch on per mailbox; nothing is added unapproved. (ADR-106)
@@ -64,6 +65,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Changed
 
+- **Project nodes in the graph** — agents you have not allowed no longer see projects or their people. (ADR-109)
 - **Entity context cache** — calls made for an agent no longer use the shared cache. (ADR-107)
 - **Attachment reading** — Word, Excel, PowerPoint and scanned PDFs can now be read.
 - **Pasted screenshots** — the assistant now sees pictures pasted into email, not just attachments.
