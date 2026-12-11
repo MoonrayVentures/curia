@@ -137,3 +137,4 @@ Each ADR follows the [Nygard format](https://adr.github.io/):
 | [106](106-to-do-suggestions-from-email-wait-for-the-owner.md) | To-dos picked out of email by a tool-less model wait in a queue for the owner; reading is switched on per mailbox | Accepted |
 | [108](108-the-project-manager-proposes-changes-to-existing-to-dos.md) | The Project Manager proposes changes to existing to-dos (date, owner, done); the owner approves them on a card | Accepted |
 | [107](107-a-graph-node-can-be-limited-to-named-agents.md) | A knowledge graph node can be limited to named agents, enforced where an agent's graph access is made | Accepted |
+| [110](110-a-reply-says-what-was-not-done.md) | A reply to the owner always says which to-do or schedule changes failed, added by the runtime if the model left them out | Accepted |
