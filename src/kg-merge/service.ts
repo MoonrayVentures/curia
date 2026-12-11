@@ -107,13 +107,30 @@ export class NodeMergeService implements NodeMergeApi {
 
   async preview(rawSurvivorId: string, rawAbsorbedId: string): Promise<NodeMergePreview> {
     const { survivorId, absorbedId } = validateIds(rawSurvivorId, rawAbsorbedId);
+    await this.requireSameAudience(survivorId, absorbedId);
     const snapshot = await loadMergeSnapshot(this.deps.pool, survivorId, absorbedId, { forUpdate: false });
     return planNodeMerge(snapshot, this.factSimilarity).preview;
+  }
+
+  /**
+   * ADR-107: two nodes limited to different agents are never joined, since the merged node would show one of them to agents
+   * that were not allowed to see it. Release or match the lists first.
+   */
+  private async requireSameAudience(survivorId: string, absorbedId: string): Promise<void> {
+    const { rows } = await this.deps.pool.query<{ same: boolean }>(
+      `SELECT a.audience IS NOT DISTINCT FROM b.audience AS same
+       FROM kg_nodes a, kg_nodes b WHERE a.id = $1 AND b.id = $2`,
+      [survivorId, absorbedId],
+    );
+    if (rows[0] && !rows[0].same) {
+      throw new InvalidResolutionError('invalid_request', 'These two are limited to different agents. Give them the same list of agents before merging.');
+    }
   }
 
   async apply(input: ApplyNodeMergeInput): Promise<NodeMergeResult> {
     const { survivorId, absorbedId } = validateIds(input.survivorId, input.absorbedId);
     const log = this.deps.logger.child({ survivorId, absorbedId, component: 'kg-merge' });
+    await this.requireSameAudience(survivorId, absorbedId);
 
     // 1–2. Plan from unlocked data; a changed graph fails fast, before any lock is taken.
     const snapshot = await loadMergeSnapshot(this.deps.pool, survivorId, absorbedId, { forUpdate: false });
