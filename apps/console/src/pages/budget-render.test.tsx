@@ -101,6 +101,17 @@ describe('dashboard', () => {
     expect(html).toContain('Net worth');
     expect(html).toContain('300.00');
   });
+  it('shows savings, cash and investments together, beside the cash tile', () => {
+    const html = renderToStaticMarkup(<Tiles data={{ ...data, netWorth: { ...data.netWorth, totals: { ...data.netWorth.totals, savingsCents: 1234567 } } }} />);
+    expect(html).toContain('Savings');
+    expect(html).toContain('12,345.67');
+    expect(html).toContain('RRSP included');
+    expect(html.indexOf('Cash')).toBeLessThan(html.indexOf('Savings'));
+  });
+  it('shows a dash for savings while no accounts are known', () => {
+    const html = renderToStaticMarkup(<Tiles data={{ ...data, netWorth: { accounts: [], totals: { ...data.netWorth.totals } } }} />);
+    expect(html).toMatch(/Savings<\/span><span class="bud-tile-value">—/);
+  });
   it('renders names from banks and the owner as text', () => {
     const html = renderToStaticMarkup(<><ActionItems data={data} /><StatusColumn data={data} column="over" /><CategoryBar data={data} /></>);
     expect(html).not.toContain('<b>Food');
