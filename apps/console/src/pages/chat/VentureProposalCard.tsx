@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import type { ChangeKind, ChangeView, FileKind, Revision, VentureProposal } from './venture-proposal-client.js';
 
-const KIND: Record<ChangeKind, string> = { goal: 'Goal', rock: 'Rock', task: 'Task', todo: 'To-do', issue: 'Issue', measurable: 'Measurable', vision: 'Vision', pro_forma: 'Pro forma' };
+const KIND: Record<ChangeKind, string> = { goal: 'Goal', rock: 'Rock', task: 'Task', todo: 'To-do', todo_update: 'To-do change', issue: 'Issue', measurable: 'Measurable', vision: 'Vision', pro_forma: 'Pro forma' };
 const GROUPS: Array<{ kinds: ChangeKind[]; label: string }> = [
   { kinds: ['vision'], label: 'Vision' },
   { kinds: ['pro_forma'], label: 'Pro forma' },
@@ -14,7 +14,7 @@ const GROUPS: Array<{ kinds: ChangeKind[]; label: string }> = [
   { kinds: ['rock'], label: 'Rocks' },
   { kinds: ['measurable'], label: 'Scorecard' },
   { kinds: ['issue'], label: 'Issues' },
-  { kinds: ['task', 'todo'], label: 'Tasks and to-dos' },
+  { kinds: ['task', 'todo', 'todo_update'], label: 'Tasks and to-dos' },
 ];
 const FILE_KIND: Record<FileKind, string> = { business_plan: 'Business plan', pro_forma: 'Pro forma', other: 'Other' };
 const FIELD: Record<string, string> = {

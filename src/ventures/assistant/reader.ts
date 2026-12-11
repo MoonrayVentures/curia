@@ -77,7 +77,7 @@ export class VentureReader implements Pick<VenturesAssistant, 'businesses' | 'ov
       rocks: traction.rocks.map(r => ({ id: r.id, title: r.title, owner: r.owner, goalId: r.goalId, isCompanyRock: r.isCompanyRock, dueOn: r.dueOn, status: r.status })),
       tasks: cut(traction.tasks.filter(t => open(t.status)).map(t => ({ title: t.title, owner: t.owner, kind: t.kind, rockId: t.rockId, goalId: t.goalId, dueOn: t.dueOn, status: t.status }))),
       issues: cut(issues.filter(i => i.status === 'open').map(i => ({ title: i.title, horizon: i.horizon, rank: i.rank }))),
-      todos: cut(todos.filter(t => open(t.status)).map(t => ({ title: t.title, owner: t.owner, dueOn: t.dueOn }))),
+      todos: cut(todos.filter(t => open(t.status)).map(t => ({ taskId: t.taskId, title: t.title, owner: t.owner, dueOn: t.dueOn }))),
     };
   }
 

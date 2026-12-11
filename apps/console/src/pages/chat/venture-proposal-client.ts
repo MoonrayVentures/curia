@@ -5,7 +5,7 @@ import { apiFetch } from '../../api.js';
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
-export type ChangeKind = 'goal' | 'rock' | 'task' | 'todo' | 'issue' | 'measurable' | 'vision' | 'pro_forma';
+export type ChangeKind = 'goal' | 'rock' | 'task' | 'todo' | 'todo_update' | 'issue' | 'measurable' | 'vision' | 'pro_forma';
 export type FileKind = 'business_plan' | 'pro_forma' | 'other';
 export interface ChoiceOption { value: string | number; source: string }
 export interface ChangeView {
