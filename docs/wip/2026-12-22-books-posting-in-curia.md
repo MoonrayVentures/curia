@@ -1,30 +1,40 @@
-# Posting approved books rows to QuickBooks from Curia
+# Books: posting to QuickBooks, rules and month-end, all in Curia
 
-Status: **design for review.** No posting code yet. It writes real entries into the owner's books, so the choices below
-need the owner's decision before anything is built. Follows ADR-061 ("posting is the next phase"), ADR-077 (how Curia
-already writes expense reports to QuickBooks) and ADR-101 (rows sent unreconciled).
+Status: **design, decisions made by the owner; no code yet.** It writes real entries into the owner's books, so it is
+built in small stages, each reviewed, and nothing is sent to QuickBooks until stage 3. Follows ADR-061 ("posting is the
+next phase"), ADR-077 (how Curia already writes expense reports to QuickBooks), ADR-101 (rows sent unreconciled) and the
+Household Budget rules (`src/budget/rules.ts`, the Rules tab).
 
 ## The problem
 
 On the Books page the owner reviews a batch and presses **Approve selected**. That records a decision on each row and
-nothing else. The posting to QuickBooks is done by a separate program, the poster in `books/posting.py` of the
-`mowmowaccounting` repo, which runs on the Mac mini: it pulls `GET /books/batches/approved`, posts each row, and reports
-back with `POST /books/batches/:id/results`.
+nothing else. The posting is done by a separate program, the poster in `books/posting.py` of the `mowmowaccounting`
+repo on the Mac mini: it pulls `GET /books/batches/approved`, posts each row, and reports back.
 
 ADR-061 moved the weekly run (files in, batch out) into Curia and left posting on the Mac mini. The production logs show
-the Mac mini has not called any `/books/*` route for the 30 days Railway keeps. So an owner approves rows, the page shows
-"Approved", and nothing reaches QuickBooks. Nothing on the page says rows are waiting for something that is not running.
+the Mac mini has not called any `/books/*` route for the 30 days Railway keeps, so approved rows sit unposted with
+nothing on the page saying so. The month-end location run (journal entries that move amounts between locations) is also
+Python, and its entries are posted the same way.
+
+## Decisions (the owner's)
+
+1. **Rules live in Curia, as one YAML document edited on a Rules tab**, the same as Household Budgets: stored in the
+   database, checked when saved, with errors the owner can read. No copy of the rules stays in the Python repo for posting.
+2. **Staged rollout** (preview, then a button, then automatic), and the page shows **which transactions were posted and
+   which were not**, with the reason for each.
+3. **The Mac mini poster is retired.**
+4. **Month-end entries move into Curia too**: built, reviewed, approved and posted here.
 
 ## Goals
 
-1. Approved rows are posted to QuickBooks by Curia, with no other machine in the loop.
+1. Approved rows, and approved month-end entries, are posted to QuickBooks by Curia, with no other machine in the loop.
 2. **Nothing is ever created twice**, and nothing is posted that the owner did not approve.
 3. The posting rules stay exactly those the poster has today (listed below), so books posted from Curia look the same.
-4. The page says what is happening to every approved row: waiting, posting, posted (with the QuickBooks id), failed,
-   or enter-by-hand, each with its reason.
+4. The owner can always see, for every approved row: posted (with the QuickBooks entry), waiting, posting, failed,
+   checking, or enter-by-hand, each with its reason.
 
-Not in scope: month-end journal entries (`books/month_end.py`, a separate flow, still run from the Mac mini), changing
-how the weekly run categorises rows, retiring the Mac mini's other jobs, the books monitor's "Mac mini went quiet" alert.
+Not in scope here: the weekly run's categorisation (see stage 7), and the books monitor's "Mac mini went quiet" alert,
+which is removed when the poster is retired.
 
 ## What exists
 
@@ -32,118 +42,147 @@ how the weekly run categorises rows, retiring the Mac mini's other jobs, the boo
 |---|---|---|
 | Approved rows, merged with the owner's edits, handed out once (`offered_at`) | `BatchStore.approvedForPosting` | yes |
 | Results per row: posted locks the row; failed and manual return it to pending; skipped closes it | `BatchStore.recordResults` | yes |
-| One QuickBooks connection that refreshes its own tokens, `api(method, path, params, body, signal)` | `QboConnection` | yes |
-| QuickBooks lists (accounts, classes, locations, tax codes, vendors) read live and cached a minute | `ExpenseQboLists`, `queryAll` | yes, for the lookups |
-| A crash-safe write to QuickBooks: attempt saved first, entry searched for before sending, bounded write, request id kept, answer compared, "unclear" never assumed | `src/expenses/qbo-send.ts` (ADR-077) | the pattern to follow |
+| One QuickBooks connection that refreshes its own tokens | `QboConnection.api` | yes |
+| QuickBooks lists (accounts with their types, classes, locations, tax codes, vendors), read live | `ExpenseQboLists`, `queryAll` | yes |
+| A crash-safe write: attempt saved first, entry searched for before sending, bounded write, request id kept, answer compared, "unclear" never assumed | `src/expenses/qbo-send.ts` (ADR-077) | the pattern |
+| One YAML rules document, checked on save, a Rules tab, the assistant proposing rule changes for approval | `src/budget/rules.ts`, `rule-store.ts`, `BudgetRulesPage.tsx` | the pattern |
 | A recurring tick that runs only when something is waiting | `BooksRunner` (5 minutes) | same shape |
-| The posting rules | Python only: `build_entry`, `Refs`, the chart of accounts, `config/accounts.yaml`, the rules' balance-sheet types and location | see decision 1 |
+| The posting rules, and the month-end rules and calculation | Python only: `books/posting.py`, `books/month_end.py`, `books/month_end_read.py`, `config/accounts.yaml`, `config/month_end.yaml`, the chart of accounts | ported |
 
-## The rules to keep (from `books/posting.py`)
+## The Rules document
+
+One YAML document in a new table `books_rules` (one row, as `budget_rules`), a **Rules** tab on Books, saved only if it
+parses and passes the checks (size limit, known keys, every name a string, every share a number between 0 and 1 that
+sums to 1 where it must). Errors say what is wrong without quoting bank text. Saving is blocked, not "applied": rules
+for posting take effect on the next post, never on rows already posted.
+
+```yaml
+accounts:                      # one per bank or card account in the files
+  - id: <account id from the bank file>
+    qbo_account: <name as QuickBooks shows it>
+    kind: chequing | card | other
+posting:
+  balance_sheet_account_types: [...]    # a category of these types is entered by hand, never posted
+  require_class_for_locations: [...]    # a line for one of these with no class is entered by hand
+  memo: "From RBC download – Row {id}"   # the marker searched for before every write
+month_end:                     # from config/month_end.yaml
+  locations: {...}             # the business locations and their QuickBooks names
+  accounts: {...}              # the accounts the entries use
+  card_statement_ends: [...]   # a payment after the last date is flagged, never guessed
+  payroll_split: {...}         # by year
+  payroll_runs: [...]          # the API cannot see paycheques, so each run is listed
+  shared_costs: {...}          # which costs are split by revenue, and which by a fixed share
+```
+
+The chart of accounts the poster reads from a CSV is **not** copied: account types come live from QuickBooks.
+The weekly run's categorisation rules (31 category, 8 tax, 6 vendor files, plus class and location defaults) are the same
+kind of data and will join this document in stage 7, so there is one place for all of them. Until then the service keeps
+its own copy for the weekly run only.
+
+## The posting rules to keep (from `books/posting.py`)
 
 - Post only rows that are approved; the owner's edits are already merged in.
-- A row already matched to an entry in QuickBooks (`qbo_status` "already booked" or "TIMING") is never posted.
-- A row never compared with QuickBooks (`qbo_status` null) is not posted: it is returned as enter-by-hand.
+- A row matched to an entry already in QuickBooks (`qbo_status` "already booked" or "TIMING") is never posted.
+- A row never compared with QuickBooks (`qbo_status` null) is not posted: enter by hand.
 - A row with an open blocking flag is posted only when the owner sent it unreconciled naming every open flag; a
   `row_error` is never posted. The QuickBooks memo says it was sent unreconciled and why.
-- It needs a category. A balance-sheet category, a card refund, a line for a location that requires a class and has none, and a transfer with no
-  other leg are returned as enter-by-hand with the reason, never guessed at.
+- It needs a category. A balance-sheet category, a card refund, a line that needs a class and has none, and a transfer
+  with no other leg are entered by hand with the reason, never guessed at.
 - Transfers: one entry per pair, from the paying side; the receiving side is skipped as covered.
-- Names are looked up in QuickBooks (account, class, location, tax code); one match is needed, so a missing or
-  ambiguous name is enter-by-hand. A missing vendor is created only when the row is actually posted, never in a preview.
+- Names (account, class, location, tax code) are looked up in QuickBooks and need exactly one match. A missing vendor is
+  created only when the row is actually posted, never in a preview.
 - One row's failure never stops the others. An authorisation failure stops everything and says to press Connect.
-- The memo is `From RBC download – Row <id>` plus the unreconciled note; the row id is the request id.
+- **Journal entries** (month-end): lines name accounts, locations and suppliers, resolved to ids; a supplier is never
+  created; the journal number is at most 21 characters; a number already in QuickBooks is skipped.
 
-## Decisions for the owner
+## Sending (stage 3)
 
-**1. Where do the rules live?** (recommended: B)
+An attempt per row in a new table `books_row_sends` (`batch_id`, `row_id`, `request_id`, `entity`, `payload_hash`,
+`status` sending | unclear | posted | failed, `attempted_at`, `qbo_id`, `company_id`), saved before QuickBooks is called,
+as in `qbo-send.ts`:
 
-| | A. Port to TypeScript in Curia | B. A new stateless service endpoint |
-|---|---|---|
-| How | Re-implement `build_entry` in `src/books/`, with the chart of accounts and account list copied in as data | `POST /v1/post-plan` on the books service: Curia sends the approved rows and the QuickBooks lists; the service returns, per row, the entry to create, or enter-by-hand, or skipped |
-| Rules in one place | No: two copies that must be kept in step | Yes: the rules the weekly run already uses |
-| QuickBooks credentials | Curia only | Curia only: the service stays stateless, with no QuickBooks access (ADR-061) |
-| Cost | A larger port, plus a way to keep the chart of accounts current | A small change in `mowmowaccounting` (make `Refs` read supplied lists), a new Curia client call, and a contract fixture |
-| Risk | The two versions drift apart | A new dependency on the service for posting: if it is down, nothing posts, and the page says why |
-
-**2. When does posting happen?** (recommended: staged)
-
-1. *Preview only.* The page shows, for each approved row, the entry that would be created, or why it needs hand entry.
-   Nothing is sent. Used for a few weeks alongside the Mac mini's results as a check.
-2. *"Post approved rows" button.* The owner presses it, and rows are posted one at a time.
-3. *Automatic.* A tick posts approved rows within about five minutes, as the Mac mini did. Controlled by a setting that
-   is off until the owner turns it on, and off again at any moment.
-
-**3. Is the Mac mini poster retired?** If both could post, the same row could be posted twice. The guard is that, once
-Curia posts, `GET /books/batches/approved` returns no rows, so the old poster has nothing to post. (`recordResults` alone
-is not enough: it accepts a `posted` result for a row that was handed out, so a late report from the old poster could be
-recorded on top of Curia's own.) The books token routes for reading QuickBooks stay.
-
-**4. Month-end entries** stay on the Mac mini for now.
-
-## The design (with decision 1 = B)
-
-```
-approve (owner) ──▶ decision = approved
-tick / button ──▶ claim approved rows ──▶ service: post-plan(rows, lists) ──▶ per row: entry | manual | skipped
-                                                    │
-        for each entry, one at a time:  save attempt ─▶ search QuickBooks for the row's memo ─▶ create (bounded,
-        request id = row id) ─▶ compare the answer ─▶ record result ─▶ page shows it
-```
-
-**Claiming.** A new `BatchStore.claimForPosting` does what `approvedForPosting` does (rows approved, no result, not
-held by an expense report) but only for rows with no live attempt, under the same lock, so the tick and the button
-cannot claim a row twice.
-
-**An attempt per row**, in a new table `books_row_sends` (`batch_id`, `row_id`, `request_id`, `entity`, `payload_hash`,
-`status` sending | unclear | posted | failed, `attempted_at`, `qbo_id`, `company_id`): saved before QuickBooks is called,
-as in `qbo-send.ts`. Rules, from ADR-077:
-
-- Before a write, QuickBooks is searched for an entry whose memo carries this row's marker. Found: record it as posted
-  and send nothing. Cannot be read: send nothing.
-- The write has a time limit (60 seconds) and carries the request id.
-- A timeout, a conflict or "too many requests" is **not** treated as "not created": the attempt is kept as unclear, and
-  the row waits for a check. The check searches QuickBooks again; an unclear attempt is never retried blindly.
+- Before a write, QuickBooks is searched for an entry carrying this row's marker (its memo, or its journal number).
+  Found: recorded as posted, nothing sent. Cannot be read: nothing sent.
+- One write per row, in series, with a 60-second limit, carrying the request id (the row id, as the poster does).
+- A timeout, a conflict or "too many requests" is **not** "not created": the attempt is kept as unclear and the row waits
+  for a check, which searches again. An unclear attempt is never resent blindly.
 - The answer is compared with what was sent (entity, date, amount, account) before it is recorded as posted.
 - Everything belongs to the QuickBooks company it was sent to, and is left alone while Curia is connected to another.
+- A new `BatchStore.claimForPosting` hands rows out under the same lock, once, so the tick and the button cannot both
+  claim a row. Results use `recordResults`, so the batch counts, the expense-report holds and "posted locks the row" are
+  unchanged.
+- **Retiring the poster:** once Curia posts, `GET /books/batches/approved` returns no rows, so a poster still running
+  somewhere has nothing to post. (`recordResults` alone would not stop it: it accepts a `posted` result for a row that was
+  handed out.) The books token routes are removed in a later cleanup.
 
-**Results** use the existing `recordResults`, so the page, the batch counts, the expense-report holds and "posted
-locks the row" keep working unchanged. `unclear` is new: it shows as "Checking with QuickBooks" with a Check button.
+## The page
 
-**The page.**
-- An approved row says "Approved, waiting to be posted to QuickBooks", or "Posting", with the entry's QuickBooks id once
-  posted, or the reason it needs hand entry.
-- A banner when QuickBooks is not connected, or the service is unreachable, or automatic posting is off ("Approved rows
-  are waiting: press Post").
-- The button label says how many rows it will post.
+- Each approved row shows its state in the Decision column: *Approved, waiting to be posted*, *Posting*, *Posted* with the
+  QuickBooks entry and when, *Checking with QuickBooks* (with a Check button), *Failed* with QuickBooks' message, or
+  *Enter by hand* with the reason.
+- A **Posting** view on Books answers "what went in and what did not": a table of every approved or posted row with its
+  state, the QuickBooks entry type and id, and the reason; counts by state; filters (posted, not posted, needs me);
+  per batch and per month; and a download of the list. Nothing here is a second source of truth: it reads the rows and
+  attempts.
+- Banners: QuickBooks not connected, or automatic posting off ("Approved rows are waiting: press Post").
 
-**Vendors.** Created only at post time, one at a time, with a request id `vendor-<name>`, as today.
+## Month-end (stages 5 and 6)
+
+The month-end run reads the month's figures from QuickBooks (card payments and statements, transfers, payroll
+remittances, bill payments across locations, shared costs, revenue by location, the loan and chequing balances), builds
+journal entries that move each amount between locations, checks that each location's lines balance (and, when a balance sheet is supplied, that
+it stays in step), and offers the entries for review in the same batch page as the bank rows (a row per entry, flagged
+as a journal entry, never auto-approved). Approved entries are posted by the same sender as a `JournalEntry`.
+
+- The calculation is a pure function with no database or network, ported from `books/month_end.py`; the reader ported
+  from `books/month_end_read.py` uses the QuickBooks connection Curia already has.
+- Inputs the API cannot see (payroll runs, new card statement dates) are in the Rules document, with a clear flag when
+  one is missing ("a payment after the last statement date is flagged, never guessed").
+- Entries already in QuickBooks are recognised by journal number and skipped, so running a month twice changes nothing.
 
 ## Tests
 
-- Unit: every rule above, ported as test cases from `tests/test_posting.py` in `mowmowaccounting` (same inputs, same
-  outputs), so any difference between the two is visible.
-- Integration (real Postgres, a fake QuickBooks): a crash after the write and before the record is recorded as posted
-  on the next check, not posted twice; an unclear attempt is never resent; two ticks do not claim a row twice; a posted
-  row locks; a row held by an expense report is not posted; unreconciled rows carry their note.
-- Contract fixtures shared with the service for `post-plan`.
-- A run against a QuickBooks sandbox company before any production use. Whether Curia has one is an open question.
+- Unit: each rule above, **ported from the Python tests** (`tests/test_posting.py`, the month-end tests) as the same inputs
+  and expected outputs, so any difference from the poster is visible. The month-end figures are checked by hand-worked
+  cases, as the Python ones are.
+- Integration (real Postgres, a fake QuickBooks): a crash after the write and before the record is recorded as posted on
+  the next check, not posted twice; an unclear attempt is never resent; two ticks do not claim a row twice; a posted row
+  locks; a row held by an expense report is not posted; unreconciled rows carry their note; the Posting view's counts
+  match the rows.
+- Console: the Rules tab (saves, refuses a bad document with its reason), the Posting view, the row states.
+- A run against a QuickBooks sandbox company before any production use.
 
-## Risks and things to verify before building
+## Risks, and what to verify before stage 3
 
-- **QuickBooks' request-id window.** The poster relies on a local ledger and the request id. How long QuickBooks
-  remembers a request id is not confirmed here; the design therefore searches QuickBooks for the memo marker before every
-  write and does not rely on the request id alone. Confirm that QuickBooks can search the memo of purchases, deposits
-  and transfers (the expense work searches by reference number, which is a different field).
-- **Rows posted by the poster but never reported.** If any exist, Curia would offer them again. The search for the memo
-  marker catches them. Worth a one-time look at what QuickBooks holds for the last batch before turning posting on.
-- **The service becomes a dependency of posting** (decision 1 = B). Its down time must show on the page, never fail
-  silently.
-- **Speed.** One QuickBooks write per row, in series, with a 60-second limit each: 200 rows can take minutes. The tick
-  works in slices of 25 rows and the page shows progress.
+- **QuickBooks' request-id window** is not confirmed here. The design therefore searches QuickBooks for the memo marker
+  or journal number before every write, and does not rely on the request id alone. Confirm that QuickBooks can search
+  the memo (`PrivateNote`) of purchases, deposits and transfers; the expense work searches by reference number, a
+  different field.
+- **Rows the old poster posted but never reported**, if any, would be offered again. The marker search catches them.
+  Look at what QuickBooks holds for the last batch before turning posting on.
+- **Speed.** One write per row, in series: 200 rows can take minutes. Work is in slices of 25 and the page shows progress.
+- **A wrong rule is posted at scale.** Hence the preview first, the sandbox, and one real row before a batch.
 
-## Plan
+## Stages (stacked PRs, each reviewed)
 
-1. Preview: `post-plan` (service), the Curia client, the page's preview column. No writes.
-2. Attempts table, the sender, the button, unclear and check. Run against a sandbox, then one real row.
-3. The tick and the setting; `GET /books/batches/approved` returns nothing while Curia posts.
-4. ADR (this decision), the books docs, and the CHANGELOG.
+1. **Rules:** `books_rules`, the validator, the Rules tab, the YAML seeded from the existing posting and month-end
+   configuration. No QuickBooks writes.
+2. **Preview:** the posting engine (TypeScript port of `posting.py`), the Posting view, row states. Reads QuickBooks, writes nothing.
+3. **Sending:** attempts, the button, unclear and check, the old poster's route emptied. Sandbox, then one real row.
+4. **Automatic:** the tick and its setting (off until turned on).
+5. **Month-end, proposing:** reader, calculation and checks; entries arrive as review rows. No writes.
+6. **Month-end, posting:** journal entries through the same sender.
+7. **Weekly-run rules:** categorisation, tax, vendor, class and location rules join the Rules document; Curia sends them
+   with each run, and the service stops reading its own files.
+
+Each stage ends with an ADR update, the books docs and the CHANGELOG.
+
+## Still open
+
+1. **The Rules tab's scope in stage 1.** Recommended: posting and month-end rules first (needed to post), the
+   categorisation rules in stage 7 (they change how the weekly run works, which is a separate risk). Do you want them
+   earlier?
+2. **Whether the assistant proposes rule changes** (as the Budget assistant does) or the tab is an editor only at first.
+3. **A QuickBooks sandbox company**: is there one to test against?
+4. **Month-end inputs that change each month** (payroll runs, a new statement date): edit the YAML, or a small form on
+   the Rules tab that writes the YAML? Recommended: edit the YAML first.
