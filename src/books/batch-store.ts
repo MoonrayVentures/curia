@@ -53,6 +53,19 @@ export interface BatchRow {
   expenseReports?: Array<{ id: string; number: number; appliedCents: number }>;
 }
 
+/** A row on the Posting view: approved, or with a result from the poster. `row` is the pushed data with the owner's edits merged in. */
+export interface PostingRowRecord {
+  batch_id: string;
+  row_id: string;
+  row: Record<string, unknown>;
+  decision: Decision;
+  result: RowResult | null;
+  unreconciled: string[] | null;
+}
+
+/** Most rows the Posting view lists, newest first. */
+export const POSTING_ROW_LIMIT = 500;
+
 /** Latest bank files: how many transactions, and how many are matched to an entry already in QuickBooks. */
 export interface LatestBatchCounts {
   batchId: string;
@@ -508,6 +521,21 @@ export class BatchStore {
       byBatch.set(r.batch_id, list);
     }
     return [...byBatch].map(([batch_id, list]) => ({ batch_id, rows: list }));
+  }
+
+  /**
+   * Every row the owner approved or that has a result, from the last 180 days, newest first: what the Posting view lists.
+   * Unlike approvedForPosting it hands nothing over, so it can be read any number of times. Rows held by an expense report
+   * are left out.
+   */
+  async postingRows(): Promise<PostingRowRecord[]> {
+    const { rows } = await this.pool.query<RowRecord & { batch_id: string }>(
+      `SELECT r.batch_id, r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled
+         FROM books_batch_rows r JOIN books_batches b ON b.batch_id = r.batch_id
+        WHERE (r.decision = 'approved' OR r.result IS NOT NULL) AND ${NOT_HELD} AND b.created_at > now() - interval '180 days'
+        ORDER BY COALESCE(r.decided_at, b.created_at) DESC, r.batch_id, r.row_id
+        LIMIT $1`, [POSTING_ROW_LIMIT]);
+    return rows.map(r => ({ batch_id: r.batch_id, row_id: r.row_id, row: toBatchRow(r).row, decision: r.decision, result: r.result, unreconciled: r.unreconciled }));
   }
 
   /**

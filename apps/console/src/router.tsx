@@ -39,6 +39,7 @@ const ContactsPage = lazy(() => import('./pages/ContactsPage'));
 const JobsPage = lazy(() => import('./pages/JobsPage'));
 const BooksReviewPage = lazy(() => import('./pages/BooksReviewPage'));
 const BooksRulesPage = lazy(() => import('./pages/BooksRulesPage'));
+const BooksPostingPage = lazy(() => import('./pages/BooksPostingPage'));
 const ExpenseReportsPage = lazy(() => import('./pages/ExpenseReportsPage'));
 const BudgetOverviewPage = lazy(() => import('./pages/BudgetOverviewPage'));
 const BudgetsPage = lazy(() => import('./pages/BudgetsPage'));
@@ -250,6 +251,12 @@ const booksExpensesRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/books/expenses',
   component: ExpenseReportsPage,
+});
+
+const booksPostingRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/books/posting',
+  component: BooksPostingPage,
 });
 
 const booksRulesRoute = createRoute({
@@ -489,6 +496,7 @@ const routeTree = rootRoute.addChildren([
     jobsRoute,
     booksRoute,
     booksExpensesRoute,
+    booksPostingRoute,
     booksRulesRoute,
     budgetRoute,
     budgetBudgetsRoute,

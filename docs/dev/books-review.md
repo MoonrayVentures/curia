@@ -38,6 +38,7 @@ Signed-in owner (session cookie or bootstrap secret):
 | `POST /api/books/batches/:id/decide` | `{row_ids: [...], decision: approved\|skipped\|pending}` | `{ok, updated}` |
 | `POST /api/books/batches/:id/send-unreconciled` | `{row_ids: [...]}` | `{ok, updated}`; 409 when QuickBooks cannot be read to check the accounts |
 
+| `GET /api/books/posting` | | `{setup, counts, waiting, rows}`: every approved row and every row with a result (last 180 days, newest first, at most 500) with its state (`posted`, `waiting`, `manual`, `failed`, `skipped`) and why, and for a waiting row what posting it would create (`preview`). Reads QuickBooks and the books rules; sends nothing |
 | `GET /api/books/rules` | | `{yaml, updatedAt}`: the books rules document ([ADR-109](../adr/109-books-posting-rules-and-month-end-move-into-curia.md)) |
 | `PUT /api/books/rules` | `{yaml}` | `{ok, updatedAt}`; 400 with the reason when the document does not pass the checks (nothing is saved) |
 
@@ -45,6 +46,8 @@ Signed-in owner (session cookie or bootstrap secret):
 | `POST /api/books/rule-proposals/:id/apply`, `/discard` | `{conversationId}` | `{ok, changes}`; 409 when it is no longer waiting or a rule it names changed since (nothing is applied) |
 
 The **Rules** tab on Books edits that document: `accounts` (the bank and card accounts and their QuickBooks names), `posting` (how a row is posted) and `month_end` (the month-end settings). It is one YAML text in `books_rules`, as the Household Budget's is in `budget_rules`; `src/books/rules/books-rules.ts` checks it. The assistant beside the tab (the books specialist, via the web chat) proposes changes with `books-rules-read` and `books-rules-propose`; each waits on a card and only the owner's Apply or "yes" saves it. Applying rewrites the text, so comments in it are not kept.
+
+The **Posting** tab lists what happened to each approved row and what posting each waiting row would do (the entry, or why a person must enter it, or that it is already in QuickBooks), with filters and a download. The rules for a row (`src/books/posting/build-entry.ts`) are a port of the Python poster's; nothing is sent to QuickBooks yet.
 
 Posting itself is built in stages (see `docs/wip/2026-12-22-books-posting-in-curia.md`); until then the Rules tab only stores the document.
 

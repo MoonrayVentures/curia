@@ -163,11 +163,25 @@ as a journal entry, never auto-approved). Approved entries are posted by the sam
 - **Speed.** One write per row, in series: 200 rows can take minutes. Work is in slices of 25 and the page shows progress.
 - **A wrong rule is posted at scale.** Hence the preview first, the sandbox, and one real row before a batch.
 
+## Found while porting the poster (stage 2)
+
+- **The poster looks vendors up in the wrong field.** `Refs.vendor` in `books/posting.py` reads a vendor's `Name`, but a
+  QuickBooks vendor carries `DisplayName`, so no existing vendor is ever found, and every purchase would try to create one (and
+  fail on a duplicate name once the vendor exists). The port looks in `DisplayName`, ignoring capitals as QuickBooks does. The
+  Python poster should not be used for posting meanwhile (it is being retired).
+- **Account types use two vocabularies.** The poster's chart of accounts is a CSV from QuickBooks' screen, which labels types
+  "Accounts payable (A/P)", "Current assets", "Property, plant and equipment". QuickBooks' API says `Accounts Payable`,
+  `Other Current Asset`, `Fixed Asset`. The port maps the API's types to the screen's labels (and also accepts the API's own
+  type or subtype in the rules), so the converted rules work as written. A wrong mapping would send a row to the owner or
+  post a balance-sheet row: the preview shows the decision for every row before anything is sent, so check it there.
+- **Two cases the poster did not handle** now go to the owner with a reason: a zero amount, and a bank account the row names
+  that is not in the books rules.
+
 ## Stages (stacked PRs, each reviewed)
 
 1. **Rules:** `books_rules`, the validator, the Rules tab, the YAML seeded from the existing posting and month-end
    configuration. No QuickBooks writes.
-2. **Preview:** the posting engine (TypeScript port of `posting.py`), the Posting view, row states. Reads QuickBooks, writes nothing.
+2. **Preview** (built): the posting engine (TypeScript port of `posting.py`, its tests ported case for case), the Posting tab and row states. Reads QuickBooks, writes nothing.
 3. **Sending:** attempts, the button, unclear and check, the old poster's route emptied. Sandbox, then one real row.
 4. **Automatic:** the tick and its setting (off until turned on).
 5. **Month-end, proposing:** reader, calculation and checks; entries arrive as review rows. No writes.
