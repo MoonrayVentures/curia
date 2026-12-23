@@ -5,6 +5,8 @@
 import { useEffect, useState } from 'react';
 import { BooksShell } from './BooksShell.js';
 import { apiFetch } from '../api.js';
+import { BOOKS_ASSISTANT, BooksRulesChat } from './chat/BooksChat.js';
+import { SideChat, useSidePanel } from './chat/SideChat.js';
 
 const EXAMPLE = `accounts:
   - { id: chequing-1234, qbo_account: Chequing, kind: chequing }
@@ -42,7 +44,13 @@ export const booksRulesClient: RulesClient = {
   },
 };
 
-export function BooksRulesEditor({ client = booksRulesClient }: { client?: RulesClient }) {
+export function BooksRulesEditor({ client = booksRulesClient, version = 0, onDirty }: {
+  client?: RulesClient;
+  /** Changes when the rules were changed elsewhere (a proposal applied): they are then read again. */
+  version?: number;
+  /** Told whether there are edits not yet saved. */
+  onDirty?: (dirty: boolean) => void;
+}) {
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState('');
   const [saved, setSaved] = useState('');
@@ -58,7 +66,9 @@ export function BooksRulesEditor({ client = booksRulesClient }: { client?: Rules
       (err: unknown) => { console.error('books rules load failed', err); if (current) setLoadError(err instanceof Error ? err.message : 'Could not load the rules.'); },
     );
     return () => { current = false; };
-  }, [client]);
+  }, [client, version]);
+  const dirty = text !== saved;
+  useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
 
   async function save() {
     setBusy(true); setError(null); setMessage(null);
@@ -84,7 +94,8 @@ export function BooksRulesEditor({ client = booksRulesClient }: { client?: Rules
       </p>
       <p className="bud-hint">
         Nothing is saved unless the whole document is valid; the message says what to fix. Rules apply to what is posted
-        from now on, never to entries already in QuickBooks.
+        from now on, never to entries already in QuickBooks. Curia rewrites this text when you apply a change the assistant
+        proposed, so comments are not kept.
       </p>
       <textarea className="bud-input bud-rules" aria-label="Books rules, as YAML" spellCheck={false} value={text} placeholder={EXAMPLE}
         onChange={e => { setText(e.target.value); setMessage(null); }} />
@@ -99,11 +110,17 @@ export function BooksRulesEditor({ client = booksRulesClient }: { client?: Rules
 }
 
 export default function BooksRulesPage() {
+  const [version, setVersion] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const panel = useSidePanel();
   return (
     <BooksShell active="/books/rules">
       <div className="bud-scroll">
         <div className="bud-body">
-          <BooksRulesEditor />
+          <SideChat panel={panel} title={BOOKS_ASSISTANT} openLabel="Ask the books assistant"
+            chat={<BooksRulesChat blocked={dirty ? 'Save or undo your edits to the rules first.' : null} onApplied={() => setVersion(v => v + 1)} onClose={panel.hide} />}>
+            <BooksRulesEditor version={version} onDirty={setDirty} />
+          </SideChat>
         </div>
       </div>
     </BooksShell>

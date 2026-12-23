@@ -326,6 +326,7 @@ export class ExecutionLayer {
   private budgetSplitter?: import('../budget/split-proposals.js').BudgetSplitter;
   private venturesAssistant?: import('../ventures/assistant/reader.js').VenturesAssistant;
   private budgetRuleAssistant?: import('../budget/rule-proposals.js').BudgetRuleAssistant;
+  private booksRuleAssistant?: import('../books/rules/books-rule-proposals.js').BooksRuleAssistant;
   private taskRepo?: import('../db/task-repo.js').TaskRepo;
   private workingDocsRepo?: import('../db/working-docs-repo.js').WorkingDocsRepo;
   /** Backs the 'voiceSessions' capability (#2347). */
@@ -418,6 +419,7 @@ export class ExecutionLayer {
     budgetSplitter?: import('../budget/split-proposals.js').BudgetSplitter;
     venturesAssistant?: import('../ventures/assistant/reader.js').VenturesAssistant;
     budgetRuleAssistant?: import('../budget/rule-proposals.js').BudgetRuleAssistant;
+    booksRuleAssistant?: import('../books/rules/books-rule-proposals.js').BooksRuleAssistant;
     taskRepo?: import('../db/task-repo.js').TaskRepo;
     workingDocsRepo?: import('../db/working-docs-repo.js').WorkingDocsRepo;
     /** Backs the 'voiceSessions' capability (#2347). */
@@ -488,6 +490,7 @@ export class ExecutionLayer {
     this.budgetSplitter = options?.budgetSplitter;
     this.venturesAssistant = options?.venturesAssistant;
     this.budgetRuleAssistant = options?.budgetRuleAssistant;
+    this.booksRuleAssistant = options?.booksRuleAssistant;
     this.taskRepo = options?.taskRepo;
     this.workingDocsRepo = options?.workingDocsRepo;
     this.voiceSessions = options?.voiceSessions;
@@ -553,6 +556,7 @@ export class ExecutionLayer {
       budgetSplitter: this.budgetSplitter,
       venturesAssistant: this.venturesAssistant,
       budgetRuleAssistant: this.budgetRuleAssistant,
+      booksRuleAssistant: this.booksRuleAssistant,
       taskRepo: this.taskRepo,
       workingDocs: this.workingDocsRepo,
       voiceSessions: this.voiceSessions,

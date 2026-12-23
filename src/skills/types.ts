@@ -297,6 +297,8 @@ export interface ToolContext {
   budgetSheetReader?: import('../budget/sheet-reader.js').BudgetSheetReader;
   /** Categorisation rules: read them and propose changes (ADR-074) — for skills declaring 'budgetRuleAssistant'. */
   budgetRuleAssistant?: import('../budget/rule-proposals.js').BudgetRuleAssistant;
+  /** The books rules: read them and propose changes (ADR-109) — for skills declaring 'booksRuleAssistant'. */
+  booksRuleAssistant?: import('../books/rules/books-rule-proposals.js').BooksRuleAssistant;
   /** Budget comments: propose them only; the owner approves (ADR-078) — for skills declaring 'budgetCommenter'. */
   budgetCommenter?: import('../budget/comment-store.js').BudgetCommenter;
   /** Transaction splits: propose them only; the owner approves (ADR-095) — for skills declaring 'budgetSplitter'. */

@@ -288,6 +288,8 @@ import { BankPhones } from './budget/bank-phones.js';
 import { BudgetCategoriser } from './budget/categoriser.js';
 import { LabelStore } from './budget/label-store.js';
 import { RuleProposalStore, type BudgetRuleAssistant } from './budget/rule-proposals.js';
+import { BooksRuleProposalStore, type BooksRuleAssistant } from './books/rules/books-rule-proposals.js';
+import { ExpenseQboLists } from './expenses/qbo-lists.js';
 import { CommentStore, type BudgetCommenter } from './budget/comment-store.js';
 import { SplitProposalStore, type BudgetSplitter } from './budget/split-proposals.js';
 import { VentureProposalStore } from './ventures/assistant/proposal-store.js';
@@ -1777,6 +1779,13 @@ async function main(): Promise<void> {
     propose: (conversationId, rules) => budgetRuleProposals.propose(conversationId, rules),
   };
 
+  // The books rules: the books specialist reads them and proposes changes; the owner's console applies them (ADR-109).
+  const booksRuleProposals = new BooksRuleProposalStore(pool, new ExpenseQboLists(qboConnection, logger));
+  const booksRuleAssistant: BooksRuleAssistant = {
+    read: () => booksRuleProposals.read(),
+    propose: (conversationId, changes) => booksRuleProposals.propose(conversationId, changes),
+  };
+
   // And for comments on the month grid: the specialist reads them with the plan and proposes new ones (ADR-078).
   const budgetCommenter: BudgetCommenter = {
     propose: (conversationId, comments) => budgetComments.propose(conversationId, comments),
@@ -2785,7 +2794,7 @@ async function main(): Promise<void> {
   // the subscriber and sweep below. Wiring the lookup while those are off would let a
   // pending row block that agent in that conversation with nothing left to resolve it.
   const lateDeliveryConfig = resolveLateDeliveryConfig(yamlConfig.delegate);
-  const executionLayer = new ExecutionLayer(toolRegistry, logger, { bus, agentRegistry, contactService, outboundGateway, schedulerService, entityMemory, agentPersona, nylasCalendarClient, entityContextAssembler, agentContactId: agentIdentityContactId, autonomyService, secretsService, executiveProfileService, officeIdentityService, browserService, bullpenService, approvalTrigger, escalationJudge, gating: autonomyGating, sendEvidence, actionLogRepo, approvalDelivery, auditLogRepo, diagnosticsRepo, booksReader, budgetReader, budgetSheetReader, budgetProposer, budgetRuleAssistant, budgetCommenter, budgetSplitter, venturesAssistant, taskRepo, workingDocsRepo, voiceSessions: voiceSessionStore, confidencePipeline, tempFileStore, infraLlmService, outboundContextService, taskOutreach, disclosureDecisions, exportControlService, timezone: config.timezone, selfEmail: resolvedEmailAccounts[0]?.selfEmail, selfEmails: resolvedEmailAccounts.map(a => a.selfEmail), skillOutputMaxLength: yamlConfig.skillOutput?.maxLength, defaultDelegateTimeoutMs: yamlConfig.delegate?.defaultTimeoutMs, appOrigin: config.appOrigin, httpPort: config.httpPort, bypassLadder, resumableCeilings: resolveTasksConfig(yamlConfig.tasks).resumableCeilings, principalIdentities, sensitivityClassifier, skillRegistry, verification: verificationRuntime,       ...(lateDeliveryConfig.enabled ? { openDelegationLookup: {
+  const executionLayer = new ExecutionLayer(toolRegistry, logger, { bus, agentRegistry, contactService, outboundGateway, schedulerService, entityMemory, agentPersona, nylasCalendarClient, entityContextAssembler, agentContactId: agentIdentityContactId, autonomyService, secretsService, executiveProfileService, officeIdentityService, browserService, bullpenService, approvalTrigger, escalationJudge, gating: autonomyGating, sendEvidence, actionLogRepo, approvalDelivery, auditLogRepo, diagnosticsRepo, booksReader, budgetReader, budgetSheetReader, budgetProposer, budgetRuleAssistant, booksRuleAssistant, budgetCommenter, budgetSplitter, venturesAssistant, taskRepo, workingDocsRepo, voiceSessions: voiceSessionStore, confidencePipeline, tempFileStore, infraLlmService, outboundContextService, taskOutreach, disclosureDecisions, exportControlService, timezone: config.timezone, selfEmail: resolvedEmailAccounts[0]?.selfEmail, selfEmails: resolvedEmailAccounts.map(a => a.selfEmail), skillOutputMaxLength: yamlConfig.skillOutput?.maxLength, defaultDelegateTimeoutMs: yamlConfig.delegate?.defaultTimeoutMs, appOrigin: config.appOrigin, httpPort: config.httpPort, bypassLadder, resumableCeilings: resolveTasksConfig(yamlConfig.tasks).resumableCeilings, principalIdentities, sensitivityClassifier, skillRegistry, verification: verificationRuntime,       ...(lateDeliveryConfig.enabled ? { openDelegationLookup: {
     findInFlight: (targetAgent: string, originConversationId: string) =>
       findInFlightPendingDelegation(pool, { targetAgent, originConversationId }),
     acquireRunning: (params: Parameters<typeof acquireRunningDelegation>[1]) =>

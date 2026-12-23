@@ -8,16 +8,29 @@ import { join } from 'node:path';
 const dir = join(import.meta.dirname, '..', '..', '..', 'skills', 'books', 'tools');
 const tools = readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
 
+const READS = ['books-review-queue', 'books-summary', 'books-uploads'];
+// The books rules (ADR-109): reading them is read-only; proposing writes only a proposal the owner's console applies.
+const RULES: Record<string, string> = { 'books-rules-read': 'none', 'books-rules-propose': 'low' };
+const manifest = (name: string) => JSON.parse(readFileSync(join(dir, name, 'tool.json'), 'utf-8')) as Record<string, unknown>;
+
 describe('books tool manifests', () => {
-  it('finds the three tools', () => {
-    expect(tools.sort()).toEqual(['books-review-queue', 'books-summary', 'books-uploads']);
+  it('finds the five tools', () => {
+    expect(tools.sort()).toEqual([...READS, ...Object.keys(RULES)].sort());
   });
 
-  it.each(tools)('%s can run from a delegation or a scheduled job, and only for the books agent', (name) => {
-    const m = JSON.parse(readFileSync(join(dir, name, 'tool.json'), 'utf-8')) as Record<string, unknown>;
+  it.each(READS)('%s can run from a delegation or a scheduled job, and only for the books agent', (name) => {
+    const m = manifest(name);
     expect(m['sensitivity']).toBe('normal');                 // 'elevated' would block delegated and scheduled calls
     expect(m['action_risk']).toBe('none');                   // read-only
     expect(m['allowed_callers']).toEqual(['books']);         // what keeps other agents out
     expect(m['capabilities']).toEqual(['booksReader']);      // the read-only facade
+  });
+
+  it.each(Object.entries(RULES))('%s uses only the rule assistant, which cannot apply a proposal, and only for the books agent', (name, risk) => {
+    const m = manifest(name);
+    expect(m['sensitivity']).toBe('normal');
+    expect(m['action_risk']).toBe(risk);
+    expect(m['allowed_callers']).toEqual(['books']);
+    expect(m['capabilities']).toEqual(['booksRuleAssistant']);
   });
 });
