@@ -17,6 +17,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 - **Books posting design** — proposal for Curia to post approved rows to QuickBooks itself.
 - **Books Rules tab** — edit how accounts post to QuickBooks as a YAML document; invalid rules are refused. (ADR-109)
+- **Books Posting tab** — see each approved row's state and what posting it would create; nothing is sent yet. (ADR-109)
 - **Books rules assistant** — the books specialist proposes rule changes on a card; you approve them. (ADR-109)
 - **Limited graph nodes** — a graph node can be limited to named agents; others cannot see it. (ADR-107)
 - **Budget: Savings tile** — the Overview shows cash plus investments, RRSP included, beside Cash.

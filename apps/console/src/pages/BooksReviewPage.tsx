@@ -260,6 +260,11 @@ function BatchView({ batchId, onBack }: { batchId: string; onBack: () => void })
                       {decisionLabel(r.decision, r.unreconciled)}
                     </span>
                     <ResultCell r={r.result} unreconciled={!!r.unreconciled} />
+                    {r.decision === 'approved' && !r.result && (
+                      <div style={{ fontSize: 12, color: 'var(--app-fg-muted)', marginTop: 2 }}>
+                        Waiting to be posted to QuickBooks. <Link to="/books/posting">See posting</Link>
+                      </div>
+                    )}
                     {r.expenseReports?.map(e => (
                       <div key={e.id} style={{ fontSize: 12, marginTop: 4 }}>
                         <Link to="/books/expenses">Repays expense report #{e.number}</Link>: {formatCents(e.appliedCents)}

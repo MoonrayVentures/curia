@@ -34,6 +34,10 @@ owner's decisions (2026-12-22):
   transactions were posted and which were not, with the reason.
 - **Month-end entries** are built, reviewed, approved and posted in Curia.
 
+- **Stage 2** ports the poster's per-row rules to `src/books/posting/` (its tests ported case for case) and adds a read-only
+  preview and a Posting tab. Two differences from the poster, both fixes: vendors are found by `DisplayName`, and QuickBooks'
+  account types are matched to the labels the rules use.
+
 The plan, stages and open questions are in `docs/wip/2026-12-22-books-posting-in-curia.md`.
 
 ## Consequences
