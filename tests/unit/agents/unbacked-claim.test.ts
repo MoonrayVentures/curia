@@ -221,3 +221,30 @@ describe('pro forma claims (ADR-099)', () => {
     }
   });
 });
+
+describe('books rules claims (ADR-109)', () => {
+  it('catches a reply that says a books rule was added or saved, or that the books specialist acted, with no delegation', () => {
+    for (const reply of [
+      "I've added the 2026-12-27 statement date to the books rules.",
+      'The books rules have been updated with the new card.',
+      'The books specialist has proposed the change for you to approve.',
+      'I added the new closing date to the card statement dates.',
+      "I've set the payroll split for 2027 to 90/10.",
+      'The books rules are now saved.',
+    ]) {
+      expect(claimsUnbackedBudgetWork(reply), reply).toBe(true);
+    }
+  });
+  it('leaves questions, offers, denials, conditionals and plain description alone', () => {
+    for (const reply of [
+      'Shall I ask the books specialist to add the date to the books rules?',
+      "I haven't changed the books rules.",
+      'Once you press Apply, the books rules will be updated.',
+      'The books rules are on the Rules tab under Books.',
+      'The statement dates tell the month-end run which statement a card payment settles.',
+      'Do you want me to add a new card to the books rules?',
+    ]) {
+      expect(claimsUnbackedBudgetWork(reply), reply).toBe(false);
+    }
+  });
+});

@@ -25,6 +25,12 @@ const BUDGET_CLAIMS: RegExp[] = [
   /\bpro[ -]?forma\b[^.!?]*\b(?:is|are|has been|have been|was|were)\s+(?:now\s+|all\s+|already\s+)?(?:ready|done|complete|built|created|set up|saved|added|in place|available|on the projects page)\b/i,
   /\bI(?:['’]ve| have)? (?:now |just |already |also )?(?:built|created|drafted|made|prepared|set up|put together|generated)\b[^.!?]*\bpro[ -]?forma\b/i,
   /\b(?:ready|available) to (?:view|see|review)\b[^.!?]*\bprojects? (?:page|tab)\b/i,
+  // The books rules (ADR-109): only the books specialist can propose a change, and only the owner's Apply saves it, so a
+  // reply that says a rule was added, changed or saved, or that the specialist acted, without that delegation is untrue.
+  /\bbooks? (?:specialist|agent|assistant) (?:(?:has|have|had|will|just|already|now)\b|is (?:now )?\w+ing\b)/i,
+  /\bbooks? rules? (?:has|have) (?:now |already )?been (?:updated|added|changed|saved|set|proposed|removed)\b/i,
+  /\bbooks? rules? (?:is|are) (?:now |already )?(?:updated|changed|saved|set up|in place)\b/i,
+  /\bI(?:['’]ve| have)? (?:now |just |already |also )?(?:updated|added|changed|saved|proposed|set|removed)\b[^.!?]*\b(?:books? rules?|statement (?:closing )?dates?|payroll (?:runs?|split))\b/i,
 ];
 
 /** First-person, specialist or passive statements that work was handed on or done. */
