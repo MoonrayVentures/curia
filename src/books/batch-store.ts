@@ -61,6 +61,8 @@ export interface PostingRowRecord {
   decision: Decision;
   result: RowResult | null;
   unreconciled: string[] | null;
+  /** The attempt to post it, when there is one (ADR-109): an unclear one means the entry may be in QuickBooks. */
+  attempt: { status: 'sending' | 'unclear' | 'posted'; problem: string | null; qbo_id: string | null; entity: string } | null;
 }
 
 /** Most rows the Posting view lists, newest first. */
@@ -524,18 +526,51 @@ export class BatchStore {
   }
 
   /**
+   * The next approved rows to post, at most `limit`, each with the owner's edits merged in and `unreconciled` as the owner chose.
+   * A row is handed out once: one that already has an attempt (books_row_sends) is left out, so a row whose answer is unclear is
+   * never sent again by this. Handing a row over is recorded (offered_at) in the same statement, under the same lock as every
+   * other change that could race with it, so two runs cannot claim the same row.
+   */
+  async claimForPosting(limit: number): Promise<Array<{ batch_id: string; row_id: string; row: Record<string, unknown> }>> {
+    const { rows } = await locked(this.pool, db => db.query<RowRecord & { batch_id: string }>(
+      `WITH picked AS (
+         SELECT r.batch_id, r.row_id FROM books_batch_rows r
+          WHERE r.decision = 'approved' AND r.result IS NULL AND ${NOT_HELD}
+            AND NOT EXISTS (SELECT 1 FROM books_row_sends s WHERE s.batch_id = r.batch_id AND s.row_id = r.row_id)
+          ORDER BY r.data->>'date', r.data->>'account', r.row_id
+          LIMIT $1
+       ), offered AS (
+         UPDATE books_batch_rows r SET offered_at = now() FROM picked p WHERE r.batch_id = p.batch_id AND r.row_id = p.row_id
+         RETURNING r.batch_id, r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled
+       )
+       SELECT * FROM offered ORDER BY batch_id, data->>'date', data->>'account', row_id`, [limit]));
+    return rows.map(r => ({ batch_id: r.batch_id, row_id: r.row_id, row: toBatchRow(r).row }));
+  }
+
+  /** One row as the poster would read it (edits merged, `unreconciled` as the owner chose), or null. */
+  async getPostingRow(batchId: string, rowId: string): Promise<Record<string, unknown> | null> {
+    const { rows } = await this.pool.query<RowRecord>(`SELECT ${ROW_COLUMNS} FROM books_batch_rows WHERE batch_id = $1 AND row_id = $2`, [batchId, rowId]);
+    return rows[0] ? toBatchRow(rows[0]).row : null;
+  }
+
+  /**
    * Every row the owner approved or that has a result, from the last 180 days, newest first: what the Posting view lists.
    * Unlike approvedForPosting it hands nothing over, so it can be read any number of times. Rows held by an expense report
    * are left out.
    */
   async postingRows(): Promise<PostingRowRecord[]> {
-    const { rows } = await this.pool.query<RowRecord & { batch_id: string }>(
-      `SELECT r.batch_id, r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled
+    const { rows } = await this.pool.query<RowRecord & { batch_id: string; a_status: 'sending' | 'unclear' | 'posted' | null; a_problem: string | null; a_qbo_id: string | null; a_entity: string | null }>(
+      `SELECT r.batch_id, r.row_id, r.data, r.edits, r.decision, r.result, r.unreconciled,
+              s.status AS a_status, s.problem AS a_problem, s.qbo_id AS a_qbo_id, s.entity AS a_entity
          FROM books_batch_rows r JOIN books_batches b ON b.batch_id = r.batch_id
-        WHERE (r.decision = 'approved' OR r.result IS NOT NULL) AND ${NOT_HELD} AND b.created_at > now() - interval '180 days'
+         LEFT JOIN books_row_sends s ON s.batch_id = r.batch_id AND s.row_id = r.row_id
+        WHERE (r.decision = 'approved' OR r.result IS NOT NULL OR s.status IS NOT NULL) AND ${NOT_HELD} AND b.created_at > now() - interval '180 days'
         ORDER BY COALESCE(r.decided_at, b.created_at) DESC, r.batch_id, r.row_id
         LIMIT $1`, [POSTING_ROW_LIMIT]);
-    return rows.map(r => ({ batch_id: r.batch_id, row_id: r.row_id, row: toBatchRow(r).row, decision: r.decision, result: r.result, unreconciled: r.unreconciled }));
+    return rows.map(r => ({
+      batch_id: r.batch_id, row_id: r.row_id, row: toBatchRow(r).row, decision: r.decision, result: r.result, unreconciled: r.unreconciled,
+      attempt: r.a_status ? { status: r.a_status, problem: r.a_problem, qbo_id: r.a_qbo_id, entity: r.a_entity ?? '' } : null,
+    }));
   }
 
   /**

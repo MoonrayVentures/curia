@@ -4,7 +4,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PostingView } from './BooksPostingPage.js';
-import { detailText, entryText, toCsv, visible, type PostingData, type PostingRow } from './books-posting.js';
+import { detailText, entryText, runText, toCsv, visible, type PostRun, type PostingData, type PostingRow } from './books-posting.js';
+import type { PostingClient } from './BooksPostingPage.js';
 
 vi.mock('@tanstack/react-router', () => ({ Link: ({ to, children }: { to: string; children: unknown }) => <a href={to}>{children as never}</a> }));
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,25 +20,28 @@ const rows: PostingRow[] = [
 ];
 const data = (over: Partial<PostingData> = {}): PostingData => ({
   setup: { rules: 'ok', rulesProblem: null, quickbooks: { connected: true, message: null } },
-  counts: { posted: 1, waiting: 2, manual: 0, failed: 1, skipped: 0 }, waiting: { ready: 1, needsPerson: 1, skipped: 0 }, rows, ...over,
+  counts: { posted: 1, waiting: 2, checking: 0, manual: 0, failed: 1, skipped: 0 }, waiting: { ready: 1, needsPerson: 1, skipped: 0 }, rows, ...over,
 });
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; });
-async function show(load: () => Promise<PostingData>) {
+const noRun: PostRun = { posted: 0, failed: 0, manual: 0, skipped: 0, unclear: 0, more: false, stopped: null };
+async function show(load: () => Promise<PostingData>, extra: Partial<PostingClient> = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => { root!.render(<PostingView client={{ load }} />); });
+  const client: PostingClient = { load, post: vi.fn(async () => noRun), check: vi.fn(async () => ({ outcome: 'posted' as const })), drop: vi.fn(async () => {}), ...extra };
+  await act(async () => { root!.render(<PostingView client={client} />); });
+  return client;
 }
 const button = (label: string) => [...host!.querySelectorAll('button')].find(b => b.textContent === label) as HTMLButtonElement;
 const cells = () => [...host!.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent));
 
 describe('the Posting tab', () => {
-  it('says nothing is sent yet, and shows each row with its state and what it would do or did', async () => {
+  it('says posting is never automatic, and shows each row with its state and what it would do or did', async () => {
     await show(async () => data());
-    expect(host!.querySelector('[role="note"]')!.textContent).toContain('Nothing is sent to QuickBooks from Curia yet');
+    expect(host!.querySelector('[role="note"]')!.textContent).toContain('Nothing is posted until you press it');
     expect(cells()).toEqual([
       ['2026-11-02', 'CANVA', '-5.00', 'Posted', 'Purchase 77 in QuickBooks'],
       ['2026-11-02', 'CANVA', '-5.00', 'Waiting', 'Would create a Purchase of 1,234.50 paid from Chequing, booked to Software, vendor Canva (new)'],
@@ -67,7 +71,7 @@ describe('the Posting tab', () => {
   });
 
   it('says when there is nothing, and when it could not load', async () => {
-    await show(async () => data({ rows: [], counts: { posted: 0, waiting: 0, manual: 0, failed: 0, skipped: 0 } }));
+    await show(async () => data({ rows: [], counts: { posted: 0, waiting: 0, checking: 0, manual: 0, failed: 0, skipped: 0 }, waiting: { ready: 0, needsPerson: 0, skipped: 0 } }));
     expect(host!.textContent).toContain('Nothing to show here.');
     expect(button('Download list').disabled).toBe(true);
     act(() => root!.unmount());
@@ -75,6 +79,91 @@ describe('the Posting tab', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await show(async () => { throw new Error('HTTP 500'); });
     expect(host!.querySelector('[role="alert"]')!.textContent).toBe('HTTP 500');
+  });
+});
+
+describe('the Post button', () => {
+  it('says how many it will post, and asks before it posts anything', async () => {
+    const client = await show(async () => data());
+    expect(button('Post 1 ready row').disabled).toBe(false);
+    await act(async () => { button('Post 1 ready row').click(); });
+    expect(client.post).not.toHaveBeenCalled();                    // one press only asks
+    expect(host!.querySelector('[role="alertdialog"]')!.textContent).toContain('This creates up to 1 entry in your QuickBooks');
+    await act(async () => { button('Cancel').click(); });
+    expect(host!.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it('posts after the confirmation, says what happened, and reads the list again', async () => {
+    const load = vi.fn(async () => data());
+    const client = await show(load, { post: vi.fn(async () => ({ ...noRun, posted: 1, manual: 1, more: true })) });
+    await act(async () => { button('Post 1 ready row').click(); });
+    await act(async () => { button('Post now').click(); });
+    expect(client.post).toHaveBeenCalledOnce();
+    expect(host!.querySelector('[role="status"]')!.textContent).toBe('Posted 1 · 1 to enter by hand. More are waiting: press Post again.');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when it cannot post, reads the list again, and posts nothing more', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const load = vi.fn(async () => data());
+    await show(load, { post: vi.fn(async () => { throw new Error('A posting run is already in progress'); }) });
+    await act(async () => { button('Post 1 ready row').click(); });
+    await act(async () => { button('Post now').click(); });
+    expect(host!.querySelector('[role="alert"]')!.textContent).toBe('A posting run is already in progress');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('is off when nothing is ready, and when the rules or QuickBooks cannot be used', async () => {
+    await show(async () => data({ waiting: { ready: 0, needsPerson: 2, skipped: 0 } }));
+    expect(button('Post approved rows').disabled).toBe(true);
+    act(() => root!.unmount());
+    host!.remove();
+    await show(async () => data({ setup: { rules: 'invalid', rulesProblem: 'x', quickbooks: { connected: true, message: null } } }));
+    expect(button('Post approved rows').disabled).toBe(true);
+  });
+
+  it('says how many of the ready rows one press posts', async () => {
+    await show(async () => data({ waiting: { ready: 60, needsPerson: 0, skipped: 0 } }));
+    expect(button('Post 25 of 60 ready rows')).toBeDefined();
+  });
+});
+
+describe('a row whose answer from QuickBooks was not clear', () => {
+  const unclear: PostingRow = { ...base, rowId: 'u', state: 'checking', message: 'The operation timed out' };
+  const withUnclear = () => data({ rows: [unclear], counts: { posted: 0, waiting: 0, checking: 1, manual: 0, failed: 0, skipped: 0 }, waiting: { ready: 0, needsPerson: 0, skipped: 0 } });
+
+  it('says it may be in QuickBooks, and counts it', async () => {
+    await show(async () => withUnclear());
+    expect(cells()[0]).toEqual(['2026-11-02', 'CANVA', '-5.00', 'Checking with QuickBooks', expect.stringContaining('It may be in QuickBooks: check there before anything is posted again.')]);
+    expect(host!.querySelector('[aria-label="Counts"]')!.textContent).toContain('1 to check');
+  });
+
+  it('Check asks QuickBooks and says what it found; Drop frees the row, and both read the list again', async () => {
+    const load = vi.fn(async () => withUnclear());
+    const client = await show(load, { check: vi.fn(async () => ({ outcome: 'not_found' as const })) });
+    await act(async () => { button('Check QuickBooks').click(); });
+    expect(client.check).toHaveBeenCalledWith('b1', 'u');
+    expect(host!.textContent).toContain('Not found in QuickBooks. Look there too before dropping it.');
+    await act(async () => { button('Drop attempt').click(); });
+    expect(client.drop).toHaveBeenCalledWith('b1', 'u');
+    expect(host!.textContent).toContain('Dropped. The row is waiting again.');
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it('says when it is in QuickBooks', async () => {
+    await show(async () => withUnclear());
+    await act(async () => { button('Check QuickBooks').click(); });
+    expect(host!.textContent).toContain('It is in QuickBooks, and is now recorded here.');
+  });
+});
+
+describe('what a press of Post did, in a line', () => {
+  it('names each thing that happened, and why a run stopped', () => {
+    expect(runText({ ...noRun, posted: 3 })).toBe('Posted 3.');
+    expect(runText({ posted: 2, failed: 1, manual: 1, skipped: 1, unclear: 1, more: false, stopped: null }))
+      .toBe('Posted 2 · 1 refused by QuickBooks · 1 to enter by hand · 1 already in QuickBooks · 1 with no clear answer (check them).');
+    expect(runText({ ...noRun, posted: 1, stopped: 'QuickBooks rejected the access token' })).toBe('Posted 1. Stopped early: QuickBooks rejected the access token. The rows not reached are still waiting.');
   });
 });
 

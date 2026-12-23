@@ -2,8 +2,8 @@
 // by the agent for posting to QuickBooks, with the results recorded per row.
 //
 //   POST  /books/batches                          — books token: store (or refresh) a batch
-//   GET   /books/batches/approved                 — books token: approved rows waiting to be posted
-//   POST  /books/batches/:id/results              — books token: what happened to each row
+//   GET   /books/batches/approved                 — books token: RETIRED (ADR-109): always no rows; Curia posts approved rows itself
+//   POST  /books/batches/:id/results              — books token: RETIRED: 410, records nothing
 //   GET   /api/books/batches                      — signed-in owner: the batches
 //   GET   /api/books/batches/:id                  — signed-in owner: one batch with its rows
 //   PATCH /api/books/batches/:id/rows/:rowId      — signed-in owner: edit category, tax code, location, class, payee
@@ -72,25 +72,19 @@ export async function booksBatchRoutes(app: FastifyInstance, options: BooksBatch
     }
   });
 
+  // The Mac mini poster is retired (ADR-109): Curia posts approved rows itself, so these two routes hand nothing over and take
+  // nothing back. A poster that is still running somewhere finds no rows to post, and cannot report a result on a row Curia
+  // handled (recordResults accepts a `posted` result for any row that was handed out, so it is refused here).
   app.get('/books/batches/approved', RATE, async (request, reply) => {
     if (!(await authorised(request, reply))) return reply;
-    try {
-      return reply.header('Cache-Control', 'no-store').send({ batches: await batchStore.approvedForPosting() });
-    } catch (err) {
-      return fail(reply, err);
-    }
+    return reply.header('Cache-Control', 'no-store').send({ batches: [] });
   });
 
-  app.post<{ Params: { id: string }; Body: { results?: unknown } }>('/books/batches/:id/results', BIG, async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/books/batches/:id/results', BIG, async (request, reply) => {
     if (!(await authorised(request, reply))) return reply;
     if (!goodBatchId(reply, request.params.id)) return reply;
-    try {
-      const out = await batchStore.recordResults(request.params.id, request.body?.results);
-      logger.info({ batchId: request.params.id, recorded: out.recorded, ignored: out.ignored.length }, 'books: posting results recorded');
-      return reply.header('Cache-Control', 'no-store').send({ ok: true, ...out });
-    } catch (err) {
-      return fail(reply, err);
-    }
+    logger.warn({ batchId: request.params.id }, 'books: a result was sent by the retired poster and was ignored');
+    return reply.status(410).send({ error: 'Posting is done by Curia now: this route is retired and recorded nothing' });
   });
 
   // -- the owner, signed in --------------------------------------------------------------------------------------

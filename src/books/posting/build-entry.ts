@@ -102,6 +102,8 @@ function buildEntry(row: PostingRow, refs: QboRefs, rules: BooksRules): Extract<
   const amount = Number(str(row['amount']));
   if (!Number.isFinite(amount)) throw new Unpostable('the amount does not read as a number: enter it by hand');
   if (amount === 0) throw new Unpostable('the amount is zero: nothing to post');
+  // The date goes into the search of QuickBooks made before posting, and comes from a bank file: it must be a plain date.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str(row['date']))) throw new Unpostable('the date is not YYYY-MM-DD: enter it by hand');
   const accountId = str(row['account']);
   const bank: BankAccountRule | undefined = rules.accounts.find(a => a.id === accountId);
   if (!bank) throw new Unpostable(`The bank account "${accountId}" is not in the books rules: add it on the Rules tab`);

@@ -127,6 +127,10 @@ describe('what is left for a person', () => {
     expect(manual(plan({ location: 'Nowhere' }))).toBe('Location "Nowhere" not found in QuickBooks');
     expect(manual(plan({ tax_code: 'Made Up' }))).toBe('TaxCode "Made Up" not found in QuickBooks');
   });
+  it('a date that is not a plain date (it is put into a QuickBooks search)', () => {
+    expect(manual(plan({ date: "2026-11-02' or Id != '" }))).toMatch(/not YYYY-MM-DD/);
+    expect(manual(plan({ date: '11/02/2026' }))).toMatch(/not YYYY-MM-DD/);
+  });
   it('an amount that is not a number, or is zero', () => {
     expect(manual(plan({ amount: 'abc' }))).toMatch(/does not read as a number/);
     expect(manual(plan({ amount: '0.00' }))).toMatch(/zero/);

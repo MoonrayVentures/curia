@@ -87,27 +87,19 @@ describe('books batch routes', () => {
       expect(calls).toHaveLength(0);
     });
 
-    it('lists approved rows and records results', async () => {
+    it('the retired poster routes hand out no rows and record no results (ADR-109)', async () => {
       const { store, calls } = fakeStore();
       await build(store);
       const approved = await app.inject({ method: 'GET', url: '/books/batches/approved', headers: auth });
-      expect(approved.json().batches[0].rows[0].id).toBe('r1');
+      expect(approved.json()).toEqual({ batches: [] });
       expect(approved.headers['cache-control']).toBe('no-store');
       const results = { r1: { status: 'posted', qbo_id: '77' } };
       const res = await app.inject({ method: 'POST', url: `/books/batches/${ID}/results`, headers: auth, payload: { results } });
-      expect(res.json()).toEqual({ ok: true, recorded: 1, ignored: [] });
-      expect(calls[1]).toEqual(['recordResults', [ID, results]]);
+      expect(res.statusCode).toBe(410);
+      expect(res.json().error).toMatch(/done by Curia now/);
       expect((await app.inject({ method: 'POST', url: '/books/batches/not-a-batch/results', headers: auth, payload: { results } })).statusCode).toBe(400);
-    });
-
-    it('maps store errors to 400, 404 and 409', async () => {
-      await build(fakeStore({ recordResults: async () => { throw new BatchError('No such batch', 'not_found'); } }).store);
-      expect((await app.inject({ method: 'POST', url: `/books/batches/${ID}/results`, headers: auth, payload: { results: {} } })).statusCode).toBe(404);
-      await app.close();
-      await build(fakeStore({ recordResults: async () => { throw new Error('db down'); } }).store);
-      const res = await app.inject({ method: 'POST', url: `/books/batches/${ID}/results`, headers: auth, payload: { results: {} } });
-      expect(res.statusCode).toBe(500);
-      expect(res.body).not.toContain('db down');
+      expect(calls.map(([name]) => name)).not.toContain('approvedForPosting');   // nothing is marked as handed out
+      expect(calls.map(([name]) => name)).not.toContain('recordResults');
     });
   });
 

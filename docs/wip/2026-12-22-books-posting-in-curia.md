@@ -177,12 +177,31 @@ as a journal entry, never auto-approved). Approved entries are posted by the sam
 - **Two cases the poster did not handle** now go to the owner with a reason: a zero amount, and a bank account the row names
   that is not in the books rules.
 
+## Testing stage 3 yourself (the first real writes)
+
+There is no QuickBooks sandbox, so the first posts go to the real books, one row at a time. Do this before trusting it with a batch:
+
+1. **Look first.** On Books → Posting, read what every waiting row says it would do. Rows booked to a balance-sheet account
+   must say "enter by hand". Fix the rules (or the row's category) until the previews are what you would do yourself.
+2. **Pick one row** you are happy to see in QuickBooks: a small expense on a card with an existing vendor. Approve **only that
+   row**. The button then says "Post 1 ready row".
+3. **Press Post, then Post now.** Expect "Posted 1."
+4. **Check in QuickBooks** (Banking or the account's register, on the row's date): one Purchase, the right amount, account,
+   category, vendor, tax code and location, and the memo "From bank download – Row <id>". The Posting tab shows its
+   QuickBooks id.
+5. **Press Post again.** Expect "Posted 0." and still one entry in QuickBooks. This is the "never twice" check.
+6. **If anything is wrong,** delete that one entry in QuickBooks, fix the rule, and try another row. Say what you saw.
+7. Then a transfer pair, a deposit, and one row with a new vendor, one at a time. Only then a small batch.
+
+If a post says "no clear answer", the row is shown as "Checking with QuickBooks": press **Check QuickBooks**. It is never
+posted again until you have checked, and **Drop attempt** only frees the row after two minutes and a second search.
+
 ## Stages (stacked PRs, each reviewed)
 
 1. **Rules:** `books_rules`, the validator, the Rules tab, the YAML seeded from the existing posting and month-end
    configuration. No QuickBooks writes.
 2. **Preview** (built): the posting engine (TypeScript port of `posting.py`, its tests ported case for case), the Posting tab and row states. Reads QuickBooks, writes nothing.
-3. **Sending:** attempts, the button, unclear and check, the old poster's route emptied. Sandbox, then one real row.
+3. **Sending** (built): attempts, the Post button with a confirmation, unclear and check and drop, the old poster's routes retired. One real row, tested by the owner (see above).
 4. **Automatic:** the tick and its setting (off until turned on).
 5. **Month-end, proposing:** reader, calculation and checks; entries arrive as review rows. No writes.
 6. **Month-end, posting:** journal entries through the same sender.
