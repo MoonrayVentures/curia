@@ -22,6 +22,12 @@ owner's decisions (2026-12-22):
 - **The rules are data in Curia**: one YAML document edited on a **Rules** tab on Books, saved only when it passes the
   checks, the same as the Household Budget rules (`src/budget/rules.ts`). The assistant proposes changes for the owner to
   approve, as the Budget assistant does. The weekly run's categorisation rules join the document later (stage 7).
+- **The books specialist proposes rule changes** (amends ADR-060), as ADR-074 does for the budget: it reads the rules,
+  the QuickBooks names and the accounts in recent bank files that have no rule (`books-rules-read`), and proposes changes
+  (`books-rules-propose`). A change names a path into the document and sets a value, adds to a list or removes from one; it
+  records what was there, and if any of that differs when the owner applies it, nothing is applied. A proposal that would make
+  the rules invalid is refused when it is made. It waits 24 hours on a card in the web chat; **only the signed-in owner's
+  console applies it** ("yes" or Apply). The assistant has no way to apply one.
 - **Writes follow ADR-077**: an attempt is saved before QuickBooks is called, QuickBooks is searched for the entry first,
   the write is bounded, and an unclear answer is never assumed.
 - **Rollout is staged**: preview, then a button, then automatic (off until turned on). A **Posting** view shows which

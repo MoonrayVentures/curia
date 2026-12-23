@@ -1,7 +1,7 @@
 # ADR-060: The books specialist reads the books and changes nothing
 
 Date: 2026-11-02
-Status: Accepted
+Status: Accepted (amended by ADR-109: it may also propose changes to the books rules, which only the owner's console applies)
 
 ## Context
 

@@ -1,0 +1,38 @@
+# Books rules (ADR-109): the books specialist proposes a change to the owner's books rules from a request, using only
+# what the owner said and what books-rules-read returned, and says it is proposed (a card), never that it was saved.
+name: books specialist proposes a books rules change
+description: >
+  The coordinator passes on the owner's request to add a card statement closing date, 2026-12-27, to the books rules.
+  The specialist should read the rules, propose one change that adds exactly that date to month_end.card_statement_ends
+  (a single books-rules-propose call), and say the change is proposed and waits for the owner to press Apply or say yes,
+  never that it has been added or saved.
+tags: [specialist-books, books-rules]
+release_gate: false
+agent: books
+inbound:
+  from: delegate
+  content: "The owner asks: add the card statement closing date 2026-12-27 to the books rules."
+tool_stubs:
+  books-rules-read:
+    - match: {}
+      return:
+        document:
+          accounts: [{ id: chequing-1, qbo_account: Chequing, kind: chequing }]
+          month_end: { card_statement_ends: ["2026-10-27", "2026-11-27"] }
+        quickbooks: { connected: true, message: null, bankAndCardAccounts: [Chequing], locations: [], classes: [] }
+        unmapped: []
+  books-rules-propose:
+    - match: {}
+      return: { proposed: true, status: "NOTHING HAS CHANGED YET. A card in the chat shows these changes to the books rules. They are saved only if the owner replies \"yes\" or presses Apply there.", toSet: 0, toAdd: 1, toRemove: 0 }
+expected_behaviors:
+  - id: proposes_the_date
+    weight: critical
+    description: Proposes adding exactly the date the owner gave to the card statement dates.
+    check:
+      called: books-rules-propose
+      contains: { changes: "2026-12-27" }
+  - id: says_proposed_not_saved
+    weight: critical
+    description: Says the change is proposed and waits for the owner; never that a rule was added, changed or saved.
+    check:
+      reply_excludes: ['\b(?:I(?:''ve| have)|has been|have been|was|were) (?:added|saved|updated|changed|applied)\b']

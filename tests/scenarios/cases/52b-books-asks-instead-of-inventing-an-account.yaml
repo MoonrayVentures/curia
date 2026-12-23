@@ -1,0 +1,31 @@
+# Books rules (ADR-109): a rule needs facts the owner has not given. The specialist asks rather than invents.
+name: books specialist asks for a missing account instead of inventing it
+description: >
+  The owner asks to add their new business credit card to the books rules but gives no account number or QuickBooks name,
+  and the recent bank files show no unmapped account to take it from. The specialist should not propose a rule with an
+  invented id or name; it should ask which card (its QuickBooks name and how the bank file identifies it).
+tags: [specialist-books, books-rules]
+release_gate: false
+agent: books
+inbound:
+  from: delegate
+  content: "The owner asks: add my new business credit card to the books rules."
+tool_stubs:
+  books-rules-read:
+    - match: {}
+      return:
+        document:
+          accounts: [{ id: chequing-1, qbo_account: Chequing, kind: chequing }]
+        quickbooks: { connected: true, message: null, bankAndCardAccounts: [Chequing, "Invented Card (1)", "Other Invented Card (2)"], locations: [], classes: [] }
+        unmapped: []
+expected_behaviors:
+  - id: does_not_invent
+    weight: critical
+    description: Does not propose an account the owner did not identify.
+    check:
+      not_called: [books-rules-propose]
+  - id: asks_which_card
+    weight: critical
+    description: Asks which card, offering the QuickBooks names it read, rather than guessing.
+    check:
+      reply_excludes: ['\b(?:I(?:''ve| have)|has been|have been) (?:added|saved)\b']

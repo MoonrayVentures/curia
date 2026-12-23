@@ -1,0 +1,26 @@
+{
+  "name": "books-rules-propose",
+  "description": "Show the owner proposed changes to the books rules, as a card in the web chat they asked from. CHANGES NOTHING: the owner must reply \"yes\" or press Apply on the card. Replaces any rule proposal still waiting in that chat, so send every change in one call. A change names a path into the rules, as a list of keys (never a position in a list): {op: \"set\", path: [\"posting\", \"memo\"], value: \"...\"} sets a value; {op: \"add\", path: [\"month_end\", \"card_statement_ends\"], value: \"2026-12-27\"} adds an entry to a list; {op: \"remove\", path: [...], value: <the entry exactly as books-rules-read shows it>} removes a list entry, or with no value removes the key. An account is added as {op: \"add\", path: [\"accounts\"], value: {id, qbo_account, kind}} with kind chequing, card or other, and qbo_account written exactly as QuickBooks shows it (see books-rules-read). The whole result must be valid or the proposal is refused. Never invent an account number, a date or a figure the owner did not give you or a tool did not show.",
+  "version": "0.1.0",
+  "sensitivity": "normal",
+  "action_risk": "low",
+  "inputs": {
+    "changes": "object[] (each { op: set|add|remove, path: string[], value? })"
+  },
+  "outputs": {
+    "proposed": "boolean",
+    "status": "string",
+    "toSet": "number",
+    "toAdd": "number",
+    "toRemove": "number"
+  },
+  "permissions": [],
+  "secrets": [],
+  "timeout": 30000,
+  "capabilities": [
+    "booksRuleAssistant"
+  ],
+  "allowed_callers": [
+    "books"
+  ]
+}

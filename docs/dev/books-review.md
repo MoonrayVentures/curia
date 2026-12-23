@@ -41,7 +41,12 @@ Signed-in owner (session cookie or bootstrap secret):
 | `GET /api/books/rules` | | `{yaml, updatedAt}`: the books rules document ([ADR-109](../adr/109-books-posting-rules-and-month-end-move-into-curia.md)) |
 | `PUT /api/books/rules` | `{yaml}` | `{ok, updatedAt}`; 400 with the reason when the document does not pass the checks (nothing is saved) |
 
-The **Rules** tab on Books edits that document: `accounts` (the bank and card accounts and their QuickBooks names), `posting` (how a row is posted) and `month_end` (the month-end settings). It is one YAML text in `books_rules`, as the Household Budget's is in `budget_rules`; `src/books/rules/books-rules.ts` checks it. Posting itself is built in stages (see `docs/wip/2026-12-22-books-posting-in-curia.md`); until then the Rules tab only stores the document.
+| `GET /api/books/rule-proposals?conversationId=` | | `{proposal}`: the change to the rules the books assistant proposed in that chat, or null |
+| `POST /api/books/rule-proposals/:id/apply`, `/discard` | `{conversationId}` | `{ok, changes}`; 409 when it is no longer waiting or a rule it names changed since (nothing is applied) |
+
+The **Rules** tab on Books edits that document: `accounts` (the bank and card accounts and their QuickBooks names), `posting` (how a row is posted) and `month_end` (the month-end settings). It is one YAML text in `books_rules`, as the Household Budget's is in `budget_rules`; `src/books/rules/books-rules.ts` checks it. The assistant beside the tab (the books specialist, via the web chat) proposes changes with `books-rules-read` and `books-rules-propose`; each waits on a card and only the owner's Apply or "yes" saves it. Applying rewrites the text, so comments in it are not kept.
+
+Posting itself is built in stages (see `docs/wip/2026-12-22-books-posting-in-curia.md`); until then the Rules tab only stores the document.
 
 Errors: 400 bad input or a row that cannot be approved (the message says why), 404 unknown batch or row, 409 the row is posted or no longer pending.
 
