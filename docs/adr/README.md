@@ -137,3 +137,4 @@ Each ADR follows the [Nygard format](https://adr.github.io/):
 | [106](106-to-do-suggestions-from-email-wait-for-the-owner.md) | To-dos picked out of email by a tool-less model wait in a queue for the owner; reading is switched on per mailbox | Accepted |
 | [108](108-the-project-manager-proposes-changes-to-existing-to-dos.md) | The Project Manager proposes changes to existing to-dos (date, owner, done); the owner approves them on a card | Accepted |
 | [107](107-a-graph-node-can-be-limited-to-named-agents.md) | A knowledge graph node can be limited to named agents, enforced where an agent's graph access is made | Accepted |
+| [109](109-books-posting-rules-and-month-end-move-into-curia.md) | Curia posts approved books rows and month-end entries to QuickBooks itself; the rules are a YAML document on a Rules tab; the Mac mini poster is retired | Accepted |

@@ -144,6 +144,8 @@ import { MonitorStore } from '../../books/monitor-store.js';
 import { BooksNotifier } from '../../books/notifier.js';
 import { booksInboxRoutes } from './routes/books-inbox.js';
 import { booksBatchRoutes } from './routes/books-batches.js';
+import { booksRulesRoutes } from './routes/books-rules.js';
+import { BooksRulesStore } from '../../books/rules/books-rules-store.js';
 import { expenseReportRoutes } from './routes/expense-reports.js';
 import { ExpenseStore } from '../../expenses/expense-store.js';
 import { PaymentStore } from '../../expenses/payment-store.js';
@@ -1021,6 +1023,7 @@ export class HttpAdapter implements Channel {
         sessions,
         qboLists: expenseLists,
       });
+      await this.app.register(booksRulesRoutes, { logger, store: new BooksRulesStore(pool), webAppBootstrapSecret, sessions });
       const expenses = new ExpenseStore(pool, this.config.timezone ?? 'UTC');
       // The scorecard's QuickBooks source reads reports through this same connection (ADR-092).
       if (this.metricStore) {

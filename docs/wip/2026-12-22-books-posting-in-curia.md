@@ -177,12 +177,14 @@ as a journal entry, never auto-approved). Approved entries are posted by the sam
 
 Each stage ends with an ADR update, the books docs and the CHANGELOG.
 
-## Still open
+## Decided on 2026-12-22 (after review)
 
-1. **The Rules tab's scope in stage 1.** Recommended: posting and month-end rules first (needed to post), the
-   categorisation rules in stage 7 (they change how the weekly run works, which is a separate risk). Do you want them
-   earlier?
-2. **Whether the assistant proposes rule changes** (as the Budget assistant does) or the tab is an editor only at first.
-3. **A QuickBooks sandbox company**: is there one to test against?
-4. **Month-end inputs that change each month** (payroll runs, a new statement date): edit the YAML, or a small form on
-   the Rules tab that writes the YAML? Recommended: edit the YAML first.
+1. **The Rules tab's scope:** posting and month-end rules first; the categorisation rules stay in the service until stage 7.
+2. **The assistant proposes rule changes**, exactly as the Budget assistant does: read and propose tools, a proposal the
+   owner approves on a card in the console, and only the console applies it (ADR-074). This is stage 1b, stacked on 1a.
+3. **No QuickBooks sandbox exists.** The owner tests stage 3 themselves, on their own books, when told: Claude says exactly
+   when, with the one row to try and how to check it in QuickBooks. Nothing is posted before that.
+4. **Month-end inputs** (payroll runs, new statement dates) are edited in the YAML first.
+
+Stage 1 is split: **1a** the store, validator and Rules tab (the YAML is entered by the owner; no business data is kept in
+the repository), **1b** the assistant's proposals. The overall decision is recorded in ADR-109.
