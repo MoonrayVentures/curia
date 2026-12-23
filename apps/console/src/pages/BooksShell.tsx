@@ -8,6 +8,7 @@ import { useTheme } from '../hooks/useTheme.js';
 const TABS = [
   { to: '/books', label: 'Review' },
   { to: '/books/expenses', label: 'Expense reports' },
+  { to: '/books/rules', label: 'Rules' },
 ] as const;
 
 /** Layout shared by the Company Books pages: sidebar, topbar and a tab bar. */
