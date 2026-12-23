@@ -81,6 +81,7 @@ bus event types) are noted explicitly even in the `0.x` range.
 
 ### Fixed
 
+- **Books rules replies** — false "I've updated the books rules" replies are held back.
 - **Saved email choices** — now sort new mail directly; only urgent can override.
 - **Email in the EU region** — email channel and calendar now use your Nylas region.
 - **Project tests** — each file uses its own names, ending random CI failures.
