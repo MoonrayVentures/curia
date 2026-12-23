@@ -22,7 +22,7 @@ const qbo = () => ({ api: vi.fn(async (_m: string, _p: string, params?: Record<s
 }) });
 
 const rec = (id: string, over: Partial<PostingRowRecord> & { row?: Record<string, unknown> } = {}): PostingRowRecord => ({
-  batch_id: 'b1', row_id: id, decision: 'approved', result: null, unreconciled: null,
+  batch_id: 'b1', row_id: id, decision: 'approved', result: null, unreconciled: null, attempt: null,
   ...over,
   row: { id, account: 'chequing-1', date: '2026-11-02', amount: '-5.00', description: 'CANVA', category: 'Software', tax_code: 'Out of Scope', flags: [], qbo_status: 'MISSING', ...over.row },
 });
@@ -47,7 +47,7 @@ describe('PostingView', () => {
       rec('w'),
     ]);
     const out = await view.view();
-    expect(out.counts).toEqual({ posted: 1, waiting: 1, manual: 1, failed: 1, skipped: 1 });
+    expect(out.counts).toEqual({ posted: 1, waiting: 1, checking: 0, manual: 1, failed: 1, skipped: 1 });
     const by = Object.fromEntries(out.rows.map(r => [r.rowId, r]));
     expect(by['p']).toMatchObject({ state: 'posted', entity: 'Purchase', qboId: '77', preview: null });
     expect(by['f']).toMatchObject({ state: 'failed', message: 'Business Validation Error', preview: null });
@@ -99,6 +99,20 @@ describe('PostingView', () => {
     expect(out.setup.quickbooks).toEqual({ connected: false, message: 'QuickBooks could not be read just now' });
     expect(JSON.stringify(out)).not.toContain('ECONNREFUSED');
     expect(out.rows[0]!.preview).toEqual({ outcome: 'unavailable', reason: 'QuickBooks could not be read just now' });
+  });
+
+  it('says a row is being checked when an attempt has no clear answer, with why, and never previews or offers it again', async () => {
+    const { view, qbo: readQbo } = build([rec('c', { attempt: { status: 'unclear', problem: 'The operation timed out', qbo_id: null, entity: 'Purchase' } })]);
+    const out = await view.view();
+    expect(out.counts).toMatchObject({ checking: 1, waiting: 0 });
+    expect(out.rows[0]).toMatchObject({ state: 'checking', message: 'The operation timed out', preview: null, entity: 'Purchase' });
+    expect(readQbo!.api).not.toHaveBeenCalled();
+  });
+
+  it('shows an entry recorded as made as posted even before its row has caught up', async () => {
+    const out = await build([rec('p', { attempt: { status: 'posted', problem: null, qbo_id: '88', entity: 'Deposit' } })]).view.view();
+    expect(out.rows[0]).toMatchObject({ state: 'posted', entity: 'Deposit', qboId: '88' });
+    expect(out.counts.posted).toBe(1);
   });
 
   it('marks a row the owner sent unreconciled', async () => {

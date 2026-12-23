@@ -1,6 +1,6 @@
 // What the Posting tab shows and downloads, from the server's view of each approved row (ADR-109). Pure: no network.
 
-export type PostingState = 'posted' | 'waiting' | 'manual' | 'failed' | 'skipped';
+export type PostingState = 'posted' | 'waiting' | 'checking' | 'manual' | 'failed' | 'skipped';
 
 export interface EntrySummary {
   entity: 'Purchase' | 'Deposit' | 'Transfer';
@@ -43,10 +43,18 @@ export interface PostingData {
   rows: PostingRow[];
 }
 
+/** What one press of Post did. */
+export interface PostRun {
+  posted: number; failed: number; manual: number; skipped: number; unclear: number; more: boolean; stopped: string | null;
+}
+
+/** Rows one press of Post sends, as the server limits them. */
+export const POST_SLICE = 25;
+
 export type Filter = 'all' | 'posted' | 'not_posted';
 
 export const STATE_LABEL: Record<PostingState, string> = {
-  posted: 'Posted', waiting: 'Waiting', manual: 'Enter by hand', failed: 'Failed', skipped: 'Skipped',
+  posted: 'Posted', waiting: 'Waiting', checking: 'Checking with QuickBooks', manual: 'Enter by hand', failed: 'Failed', skipped: 'Skipped',
 };
 
 const money = (n: number): string => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -61,6 +69,7 @@ export function entryText(e: EntrySummary): string {
 /** The line that says why a row is where it is: its entry, or its reason. */
 export function detailText(r: PostingRow): string {
   if (r.state === 'posted') return r.qboId ? `${r.entity ?? 'Entry'} ${r.qboId} in QuickBooks` : `${r.entity ?? 'Entry'} in QuickBooks`;
+  if (r.state === 'checking') return `The answer from QuickBooks was not clear${r.message ? `: ${r.message}` : ''}. It may be in QuickBooks: check there before anything is posted again.`;
   if (r.state === 'waiting') {
     const p = r.preview;
     if (!p) return 'Waiting to be posted to QuickBooks';
@@ -87,4 +96,17 @@ export function toCsv(rows: PostingRow[]): string {
   const head = ['Date', 'Description', 'Amount', 'Account', 'State', 'Details'];
   const lines = rows.map(r => [cell(r.date, false), cell(r.description, true), cell(r.amount, false), cell(r.account, true), STATE_LABEL[r.state], cell(detailText(r), true)].join(','));
   return [head.join(','), ...lines].join('\r\n') + '\r\n';
+}
+
+/** One line saying what a press of Post did. */
+export function runText(run: PostRun): string {
+  const parts = [`Posted ${run.posted}`];
+  if (run.failed) parts.push(`${run.failed} refused by QuickBooks`);
+  if (run.manual) parts.push(`${run.manual} to enter by hand`);
+  if (run.skipped) parts.push(`${run.skipped} already in QuickBooks`);
+  if (run.unclear) parts.push(`${run.unclear} with no clear answer (check them)`);
+  let text = `${parts.join(' · ')}.`;
+  if (run.stopped) text += ` Stopped early: ${run.stopped}. The rows not reached are still waiting.`;
+  else if (run.more) text += ' More are waiting: press Post again.';
+  return text;
 }

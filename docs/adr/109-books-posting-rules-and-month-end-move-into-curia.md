@@ -38,6 +38,10 @@ owner's decisions (2026-12-22):
   preview and a Posting tab. Two differences from the poster, both fixes: vendors are found by `DisplayName`, and QuickBooks'
   account types are matched to the labels the rules use.
 
+- **Stage 3** is the sender (`src/books/posting/posting-sender.ts`): ADR-077's rules for the rows of a bank file, a Post button
+  with a confirmation, Check and Drop for an unclear answer, and the old poster's routes retired. The owner tests it on one
+  real row first (no sandbox exists).
+
 The plan, stages and open questions are in `docs/wip/2026-12-22-books-posting-in-curia.md`.
 
 ## Consequences

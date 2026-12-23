@@ -12,7 +12,8 @@ import type { BooksRulesStore } from '../rules/books-rules-store.js';
 import { planRow, type EntrySummary } from './build-entry.js';
 import { QboRefs, loadRefData } from './qbo-refs.js';
 
-export type PostingState = 'posted' | 'waiting' | 'manual' | 'failed' | 'skipped';
+/** `checking`: an attempt to post it has no clear answer, so the entry may be in QuickBooks. */
+export type PostingState = 'posted' | 'waiting' | 'checking' | 'manual' | 'failed' | 'skipped';
 
 /** What posting a waiting row would do. `unavailable` when the rules or QuickBooks could not be read. */
 export type Preview =
@@ -68,7 +69,10 @@ function stateOf(r: PostingRowRecord): PostingState {
     case 'failed': return 'failed';
     case 'manual': return 'manual';
     case 'skipped': return 'skipped';
-    default: return 'waiting';
+    default:
+      // An entry recorded as made whose row has not caught up yet is posted; one with no clear answer is being checked.
+      if (r.attempt?.status === 'posted') return 'posted';
+      return r.attempt ? 'checking' : 'waiting';
   }
 }
 
@@ -107,7 +111,7 @@ export class PostingView {
     const unavailable = (): string =>
       setup.rules !== 'ok' ? setup.rulesProblem! : setup.quickbooks.message ?? 'QuickBooks could not be read just now';
 
-    const counts: Record<PostingState, number> = { posted: 0, waiting: 0, manual: 0, failed: 0, skipped: 0 };
+    const counts: Record<PostingState, number> = { posted: 0, waiting: 0, checking: 0, manual: 0, failed: 0, skipped: 0 };
     const waiting = { ready: 0, needsPerson: 0, skipped: 0 };
     const rows = records.map((r): PostingRowView => {
       const state = stateOf(r);
@@ -127,7 +131,8 @@ export class PostingView {
       }
       return {
         batchId: r.batch_id, rowId: r.row_id, date: text(r.row['date']), description: text(r.row['description']), amount: text(r.row['amount']),
-        account: text(r.row['account']), state, entity: r.result?.entity ?? null, qboId: r.result?.qbo_id ?? null, message: r.result?.message ?? null,
+        account: text(r.row['account']), state, entity: r.result?.entity ?? r.attempt?.entity ?? null, qboId: r.result?.qbo_id ?? r.attempt?.qbo_id ?? null,
+        message: r.result?.message ?? (state === 'checking' ? r.attempt?.problem ?? null : null),
         sentUnreconciled: Array.isArray(r.unreconciled) && r.unreconciled.length > 0, preview,
       };
     });
